@@ -179,6 +179,12 @@
         </div>
         <p class="muted small" style="margin-top:6px">开启后联网调用免费翻译/朗读接口（不采集个人数据）；断网或接口不通时自动退回本地引擎，不影响使用。不开启则完全离线。</p>
       </div>
+      <div class="card">
+        <div class="card-title">问题自检</div>
+        <p class="muted small" style="margin-bottom:8px">发音不出声、功能不正常时，点这里自检，把结果截图发给开发者即可定位问题。</p>
+        <button class="btn btn-ghost" id="btnDiag" type="button" style="width:100%">🔍 运行自检</button>
+        <div class="diag-out" id="diagOut" hidden></div>
+      </div>
       <div class="card install-card">
         <div class="card-title">装到安卓手机桌面</div>
         <ol class="steps">

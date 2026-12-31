@@ -3,6 +3,26 @@
   const $ = (s, root) => (root || document).querySelector(s);
   const $$ = (s, root) => Array.from((root || document).querySelectorAll(s));
   const A = window.Analyzer, S = window.Store, T = window.Speech;
+
+  /* ---------- 全局错误记录（诊断面板展示，手机上出问题截图发回来即可定位） ---------- */
+  const ERRLOG = 'xci_errors_v1';
+  function logErr(where, e) {
+    try {
+      const msg = (e && (e.message || (e.reason && e.reason.message))) || String(e);
+      const arr = JSON.parse(localStorage.getItem(ERRLOG) || '[]');
+      arr.unshift({ at: Date.now(), where: String(where), msg: String(msg).slice(0, 180) });
+      localStorage.setItem(ERRLOG, JSON.stringify(arr.slice(0, 10)));
+    } catch (err) {}
+  }
+  window.addEventListener('error', e => logErr('JS运行', e.error || e.message));
+  window.addEventListener('unhandledrejection', e => logErr('异步', e.reason));
+  /* 发音统一入口：失败给提示并记录，不让按钮"点了没反应" */
+  function safeSpeak(text, opts) {
+    try {
+      if (!T || !T.supported()) { toast('本机语音引擎不可用，可在手机系统设置里检查"文字转语音"'); return; }
+      T.speak(text, opts);
+    } catch (e) { logErr('发音', e); toast('发音失败：' + ((e && e.message) || e)); }
+  }
   let currentResult = null;
   let debounceTimer = null;
   let currentPage = 'scan';
@@ -581,16 +601,16 @@
     }
     $('#bankBody').innerHTML = html;
     if (cur) {
-      $('#bankSpeak').onclick = () => T.speak(cur.w);
-      $('#bankSlow').onclick = () => T.speak(cur.w, { rate: 0.62 });
+      $('#bankSpeak').onclick = () => safeSpeak(cur.w);
+      $('#bankSlow').onclick = () => safeSpeak(cur.w, { rate: 0.62 });
       $('#bankSave').onclick = () => {
         const k = cur.w.toLowerCase();
         if (S.hasWord(k)) { S.removeWord(k); toast('已移出生词本'); }
         else { S.addWord({ key: k, w: cur.w, ph: cur.ph, pos: cur.pos, cn: cur.cn, grade: cur.grade, ex: cur.ex, exCn: cur.exCn }); toast('已加入生词本'); }
         updateBadges(); renderBank();
       };
-      $('#bankPrev').onclick = () => { bankIdx = bankIdx > 0 ? bankIdx - 1 : bankList.length - 1; renderBank(); T.speak(bankList[bankIdx].w); };
-      $('#bankNext').onclick = () => { bankIdx = bankIdx < bankList.length - 1 ? bankIdx + 1 : 0; renderBank(); T.speak(bankList[bankIdx].w); };
+      $('#bankPrev').onclick = () => { bankIdx = bankIdx > 0 ? bankIdx - 1 : bankList.length - 1; renderBank(); safeSpeak(bankList[bankIdx].w); };
+      $('#bankNext').onclick = () => { bankIdx = bankIdx < bankList.length - 1 ? bankIdx + 1 : 0; renderBank(); safeSpeak(bankList[bankIdx].w); };
     }
     $$('#bankFilters .filter').forEach(b => b.onclick = () => { bankFilter = b.dataset.bank; bankIdx = 0; bankRefocus = false; renderBank(); });
     const bs = $('#bankSearch');
@@ -956,6 +976,40 @@
       if (e.target.checked) { Speech.stop(); setTimeout(() => Speech.speak('Hello, this is my online voice.'), 80); }
     };
     $('#btnClearHistory').onclick = () => { if (confirm('确定清空识别历史吗？生词本不会被删除')) { S.clearHistory(); renderMe(); toast('已清空'); } };
+    /* 问题自检：语音引擎/网络/最近报错一次看全，手机上点一下截图发回即可远程定位 */
+    $('#btnDiag').onclick = async () => {
+      const out = $('#diagOut');
+      const lines = [];
+      const add = (k, v) => lines.push('【' + k + '】' + (v == null || v === '' ? '无' : v));
+      add('页面来源', location.origin || location.protocol);
+      const ua = (navigator.userAgent.match(/Android [\d.]+|Chrome\/[\d.]+|AppleWebKit\/[\d.]+/) || []).join(' ');
+      if (ua) add('系统内核', ua);
+      const sp = window.Speech;
+      if (sp && sp.diag) {
+        const d = sp.diag();
+        add('语音引擎', d.native ? 'APK原生插件' : (d.synth ? '浏览器' : '未检测到！'));
+        add('本机发音人数', d.voices);
+        add('语音最近错误', d.lastError);
+        if (sp.supported()) { try { sp.speak('Test.'); add('试听', '已发出一句英语测试音，听到即正常'); } catch (e) { add('试听', '失败：' + ((e && e.message) || e)); } }
+      } else add('语音引擎', 'Speech 模块未加载（脚本加载失败）');
+      add('网络状态', navigator.onLine ? '在线' : '离线');
+      if (navigator.onLine) {
+        try {
+          const t0 = Date.now();
+          const r = await fetch('https://api.mymemory.translated.net/get?de=xiaocihe@app.com&q=hello&langpair=en|zh-CN');
+          const j = await r.json();
+          add('在线翻译接口', (r.ok && j.responseData && j.responseData.translatedText) ? '正常 (' + (Date.now() - t0) + 'ms)' : '异常 ' + r.status);
+        } catch (e) { add('在线翻译接口', '连不上：' + ((e && e.message) || e)); }
+      }
+      let errs = [];
+      try { errs = JSON.parse(localStorage.getItem(ERRLOG) || '[]'); } catch (e) {}
+      if (errs.length) add('最近页面报错', '\n' + errs.slice(0, 5).map(x => '· [' + new Date(x.at).toLocaleTimeString() + '] ' + x.where + '：' + x.msg).join('\n'));
+      else add('最近页面报错', '无');
+      add('数据', (window.DICT_SIZE || 0) + ' 词 / 记录 ' + S.getRecords().length + ' 条 / 生词 ' + S.getWords().length + ' 个');
+      out.innerHTML = lines.map(l => esc(l).replace(/\n/g, '<br>')).join('<br>');
+      out.hidden = false;
+      toast('自检完成');
+    };
     bindRecords(b => runOcr(b));
 
     /* 离线状态 */
@@ -967,9 +1021,9 @@
 
   /* ---------- 启动 ---------- */
   function init() {
-    bind();
-    updateBadges();
-    renderMe();
+    try { bind(); } catch (e) { logErr('启动bind', e); toast('初始化出错：' + ((e && e.message) || e)); }
+    try { updateBadges(); } catch (e) { logErr('启动badges', e); }
+    try { renderMe(); } catch (e) { logErr('启动renderMe', e); }
     if ('serviceWorker' in navigator && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
       window.addEventListener('load', () => {
         let swRefreshing = false;

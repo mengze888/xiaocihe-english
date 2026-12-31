@@ -4,6 +4,7 @@
   let voices = [];
   let activeCleanup = null; /* 当前朗读的兜底定时器清理 */
   let epoch = 0;            /* 朗读批次：stop 时作废旧批次的所有回调 */
+  let lastSpeechError = ''; /* 最近一次发音失败原因（诊断用） */
   function loadVoices() {
     if (!synth) return;
     voices = synth.getVoices() || [];
@@ -73,6 +74,10 @@
     return listEnglishVoices();
   }
   function supported() { return !!synth || !!getCapTTS(); }
+  /* 诊断信息：问题自检面板用 */
+  function diag() {
+    return { native: !!getCapTTS(), synth: !!synth, voices: voices.length, lastError: lastSpeechError || '' };
+  }
   /* APK 内的原生 TTS 插件 */
   function getCapTTS() {
     try {
@@ -112,15 +117,17 @@
       });
     } catch (e) {}
     cap.speak(speakOpts)
-      .catch(() => {
+      .catch(e => {
+        lastSpeechError = '原生TTS: ' + ((e && e.message) || e || '调用失败');
         /* 指定发音人失败时退回默认发音人再试一次 */
         if (speakOpts.voice) {
           delete speakOpts.voice;
           return cap.speak(speakOpts);
         }
+        throw e;
       })
       .then(finish)
-      .catch(finish);
+      .catch(() => finish());
     /* 兜底估算高亮（原生引擎通常不发事件也照常点亮） */
     if (opts.onboundary && ranges.length) {
       const timers = [];
@@ -167,7 +174,7 @@
     }
     const finish = () => { clearFallback(); activeCleanup = null; if (opts.onend) opts.onend(); };
     u.onend = finish;
-    u.onerror = finish;
+    u.onerror = e => { lastSpeechError = '浏览器TTS: ' + ((e && e.error) || (e && e.type) || '失败'); finish(); };
     synth.speak(u);
 
     if (opts.onboundary) {
@@ -222,5 +229,5 @@
     if (window.Online && window.Online.isPlaying()) return true;
     return !!synth && synth.speaking;
   }
-  window.Speech = { supported, speak, stop, speakLocal, isSpeaking, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged };
+  window.Speech = { supported, speak, stop, speakLocal, isSpeaking, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged, diag };
 })();
