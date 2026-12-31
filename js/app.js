@@ -517,6 +517,11 @@
       if (currentPage !== 'scan') switchPage('scan');
       const st = $('#statusText');
       try {
+        if (location.protocol === 'file:') {
+          toast('本地文件方式打开无法用拍照识别，请用预览链接打开');
+          st.textContent = '等待粘贴';
+          return;
+        }
         if (!window.Tesseract) { toast('识别引擎加载失败，请刷新页面重试'); return; }
         st.textContent = '首次加载引擎中…';
         if (!ocrWorker) {
