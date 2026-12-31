@@ -508,6 +508,7 @@
             workerPath: 'ocr/worker.min.js',
             corePath: 'ocr',
             langPath: 'ocr-data',
+            gzip: false,
             logger: m => {
               if (m.status === 'recognizing text') st.textContent = '识别中 ' + Math.round(m.progress * 100) + '%';
             }
