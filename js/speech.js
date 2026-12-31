@@ -62,9 +62,9 @@
             return { name: n, lang: v.lang || '', score: voiceScore({ name: n, lang: v.lang }) };
           })
           .filter(v => v.name);
-        /* 先只留英文发音人（lang 以 en 开头，或名字含 english/eng） */
+        /* 先只留英文发音人（lang 以 en 开头，或名字含独立 eng/english 词根；不误伤 engine-default 这类名字） */
         const en = mapped
-          .filter(v => /^en/i.test(v.lang || '') || /eng|english/i.test(v.name || ''))
+          .filter(v => /^en[-_]/i.test(v.lang || '') || /(^|[^a-z])eng([^a-z]|$)|english/i.test(v.name || ''))
           .sort((a, b) => b.score - a.score);
         if (en.length) return en;
         /* 手机引擎没有英文标记时，把全部发音人列出来，让用户自己试听挑选 */
@@ -229,5 +229,34 @@
     if (window.Online && window.Online.isPlaying()) return true;
     return !!synth && synth.speaking;
   }
-  window.Speech = { supported, speak, stop, speakLocal, isSpeaking, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged, diag };
+  /* 发音探针：直接逐项探测原生 TTS，问题自检面板用，把真实失败原因显示出来 */
+  async function probe() {
+    const res = { plugin: !!getCapTTS(), synth: !!synth, webVoices: voices.length, nativeVoices: [], engineError: '', speakTest: '' };
+    const cap = getCapTTS();
+    if (cap) {
+      try {
+        const r = await cap.getVoices();
+        const arr = (r && (r.voices || r)) || [];
+        res.nativeVoices = arr.map(v => (v.name || v.voiceURI || String(v.id || '')) + '(' + (v.lang || '?') + ')');
+        if (!res.nativeVoices.length) res.engineError = '语音引擎返回 0 个发音人：手机可能没装语音引擎，或缺英文语音包';
+      } catch (e) {
+        res.engineError = '读取发音人失败: ' + ((e && e.message) || e);
+      }
+      try {
+        await cap.speak({ text: 'Hello, this is a test.', lang: 'en-US', rate: 0.9, pitch: 1, volume: 1.0 });
+        res.speakTest = '原生发音调用成功（听到英语=正常）';
+      } catch (e) {
+        res.speakTest = '原生发音失败: ' + ((e && e.message) || e);
+        lastSpeechError = res.speakTest;
+      }
+    }
+    return res;
+  }
+  /* 跳转到系统安装/启用语音引擎界面（无引擎时用） */
+  function openInstall() {
+    const cap = getCapTTS();
+    if (cap && typeof cap.openInstall === 'function') { try { cap.openInstall(); return true; } catch (e) {} }
+    return false;
+  }
+  window.Speech = { supported, speak, stop, speakLocal, isSpeaking, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged, diag, probe, openInstall };
 })();

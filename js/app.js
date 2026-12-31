@@ -1042,6 +1042,35 @@
       out.hidden = false;
       toast('自检完成');
     };
+    /* 发音探针：绕过上层逻辑，直接探测原生 TTS 插件，当场报出真实原因 */
+    $('#btnProbe').onclick = async () => {
+      const out = $('#diagOut');
+      const sp = window.Speech;
+      const lines = [];
+      let needInstall = false;
+      if (!sp || !sp.probe) {
+        lines.push('【错误】Speech 模块未加载（脚本加载失败）');
+      } else {
+        const p = await sp.probe();
+        lines.push('【原生TTS插件】' + (p.plugin ? '存在' : '不存在（会退到网页通道，WebView 里网页通道是哑的）'));
+        lines.push('【网页语音】' + (p.synth ? '有' : '无') + ' / 网页发音人 ' + p.webVoices + ' 个');
+        lines.push('【引擎发音人】' + (p.nativeVoices.length ? '\n' + p.nativeVoices.slice(0, 8).map(v => '· ' + v).join('\n') : '0 个'));
+        if (p.engineError) lines.push('【引擎问题】' + p.engineError);
+        lines.push('【试发音】' + (p.speakTest || '未执行（无原生插件）'));
+        needInstall = p.plugin && !p.nativeVoices.length;
+      }
+      out.innerHTML = lines.map(l => esc(l).replace(/\n/g, '<br>')).join('<br>');
+      out.hidden = false;
+      toast('探针完成');
+      if (needInstall) {
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-primary';
+        btn.style.cssText = 'width:100%;margin-top:10px';
+        btn.textContent = '⚙ 去安装/启用语音引擎';
+        btn.onclick = () => { if (!window.Speech.openInstall()) toast('当前环境不支持跳转，请到手机 设置→系统→语音输入与朗读(TTS) 检查'); };
+        out.appendChild(btn);
+      }
+    };
     bindRecords(b => runOcr(b));
 
     /* 离线状态 */
@@ -1060,6 +1089,31 @@
         b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:70px;z-index:999;background:#fff7e0;color:#8a6d1b;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.18)';
         b.textContent = '当前是文件预览模式，发音/保存/联网等功能会被浏览器限制。请在浏览器地址栏打开 http://127.0.0.1:8765/index.html 体验完整功能（电脑测试）。';
         document.body.appendChild(b);
+      } catch (e) {}
+    }
+    /* APK 原生环境：清掉历史版本注册的 Service Worker 与旧缓存。
+       WebView 的存储跨 APK 更新保留，老 SW 会一直用旧代码拦截新版本，
+       导致「按键失灵/不发音/更新无效」，必须在启动时彻底清除 */
+    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      try {
+        const purge = (async () => {
+          let removed = false;
+          if (navigator.serviceWorker) {
+            const rs = await navigator.serviceWorker.getRegistrations();
+            for (const r of rs) { try { await r.unregister(); removed = true; } catch (e) {} }
+          }
+          if (window.caches) {
+            const ks = await caches.keys();
+            for (const k of ks) { try { await caches.delete(k); removed = true; } catch (e) {} }
+          }
+          return removed;
+        })();
+        purge.then(removed => {
+          if (removed && !localStorage.getItem('xci_sw_purged_v21')) {
+            localStorage.setItem('xci_sw_purged_v21', String(Date.now()));
+            location.reload();
+          }
+        }).catch(() => {});
       } catch (e) {}
     }
     try { bind(); } catch (e) { logErr('启动bind', e); toast('初始化出错：' + ((e && e.message) || e)); }
