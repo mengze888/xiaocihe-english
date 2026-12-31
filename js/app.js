@@ -585,6 +585,29 @@
     }
 
     let ocrWorker = null;
+    /* OCR 结果清洗：教材题号 ①②③ 常被引擎误读成 @ Ⓡ ! | 等乱码 */
+    function cleanOcrText(raw) {
+      let t = String(raw || '')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\r\n?/g, '\n')
+        .replace(/\n{3,}/g, '\n\n');
+      /* 带圈数字 ①-⑳ 转成 换行+普通数字，交给题号分句器 */
+      t = t.replace(/[\u2460-\u2473]/g, m => '\n' + (m.charCodeAt(0) - 0x2460 + 1) + ' ');
+      t = t.replace(/\u24EA/g, '\n0 ');
+      /* 逐行去掉句首的乱码符号（不动字母和数字） */
+      t = t.split('\n').map(line =>
+        line.replace(/^\s*(?:[@®Ⓡ○●◦*#§$%^&×✓✗.,;:~"'`_\-–—=(\[{]+(?:\s+)?)+/, '').trim()
+      ).join('\n');
+      /* 引擎把大写 I 误读成 | ! l：竖线/叹号单独出现时代回 I */
+      t = t.replace(/(^|[^\w'])\|(?=[\s.,!?]|$)/g, '$1I');
+      t = t.replace(/(^|[^\w'])!(?=[\s.,!?]|$)/g, '$1I');
+      /* 行首 "|can't" 这种紧贴写法 */
+      t = t.replace(/^\|(?=[a-z])/gm, 'I ');
+      t = t.trim();
+      return t;
+    }
+    if (typeof window !== 'undefined') window.__cleanOcrText = cleanOcrText;
+
     async function runOcr(file) {
       if (currentPage !== 'scan') switchPage('scan');
       const st = $('#statusText');
@@ -610,7 +633,7 @@
         st.textContent = '处理图片…';
         const blob = await downscaleImage(file, 1600);
         const { data } = await ocrWorker.recognize(blob);
-        const text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        const text = cleanOcrText(data.text || '');
         if (!text) { toast('没认出文字，试试拍得更清楚一些'); st.textContent = '等待粘贴'; return; }
         input.value = text;
         runRecognize(text);

@@ -37,6 +37,9 @@
       .replace(/[\u2019\u2018`]/g, "'")
       .replace(/[\u201c\u201d]/g, '"')
       .replace(/\r\n?/g, '\n')
+      /* 带圈序号 ①-⑳ 转成 换行+普通数字，走题号分句 */
+      .replace(/[\u2460-\u2473]/g, m => '\n' + (m.charCodeAt(0) - 0x2460 + 1) + ' ')
+      .replace(/\u24EA/g, '\n0 ')
       .replace(/[ \t]+/g, ' ')
       .trim();
   }
