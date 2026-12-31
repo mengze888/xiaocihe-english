@@ -1,31 +1,23 @@
-const CACHE = 'xci-app-v22';
-const ASSETS = [
-  './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/data-words-a.js', './js/data-words-b.js', './js/data-words-c.js', './js/data-pep.js',
-  './js/data-words.js', './js/data-extra.js', './js/analyzer.js',
-  './js/store.js', './js/speech.js', './js/online.js', './js/app.js',
-  './ocr/tesseract.min.js', './ocr/worker.min.js',
-  './ocr/tesseract-core-simd-lstm.wasm.js', './ocr/tesseract-core-simd-lstm.wasm',
-  './ocr/tesseract-core-lstm.wasm.js', './ocr/tesseract-core-lstm.wasm',
-  './ocr-data/eng.traineddata',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
-];
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+/* 自毁桩：本应用已不再使用 Service Worker 缓存（APK 自带资源、桌面测试均不需要）。
+   任何老版本页面注册 sw.js 时都会拿到这个桩：
+   安装即抢权 → 激活时删光所有缓存 → 注销自己 → 让所有页面自动刷新到最新资源。
+   之后浏览器里不再有任何 SW，也就不会再有「旧缓存拦截新代码」的问题。 */
+self.addEventListener('install', () => {
+  self.skipWaiting();
 });
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
-self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
-});
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-    if (res.ok && new URL(e.request.url).origin === self.location.origin) {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
-    }
-    return res;
-  }).catch(() => caches.match('./index.html'))));
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    } catch (e) {}
+    try {
+      await self.registration.unregister();
+    } catch (e) {}
+    try {
+      const cs = await self.clients.matchAll({ type: 'window' });
+      cs.forEach(c => { try { c.navigate(c.url); } catch (e) {} });
+    } catch (e) {}
+  })());
 });

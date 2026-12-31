@@ -1121,26 +1121,26 @@
     try { bind(); } catch (e) { logErr('启动bind', e); toast('初始化出错：' + ((e && e.message) || e)); }
     try { updateBadges(); } catch (e) { logErr('启动badges', e); }
     try { renderMe(); } catch (e) { logErr('启动renderMe', e); }
-    if ('serviceWorker' in navigator && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+    /* 本应用已停用 Service Worker：不再注册，只在页面受 SW 控制时让它退场。
+       sw.js 已替换为「自毁桩」（激活即删缓存并自我注销），
+       这里再把非自毁桩的旧 SW 主动注销，双保险。 */
+    if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        let swRefreshing = false;
-        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-          reg.addEventListener('updatefound', () => {
-            const nw = reg.installing;
-            if (!nw) return;
-            nw.addEventListener('statechange', () => {
-              /* 有旧版在运行且新版已装好 → 通知激活，触发 controllerchange 自动刷新 */
-              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-                nw.postMessage({ type: 'SKIP_WAITING' });
-              }
+        navigator.serviceWorker.getController().then(ctrl => {
+          if (ctrl && ctrl.scriptURL.indexOf('sw.js') !== -1) {
+            /* 当前页面受旧 SW 控制：注册自毁桩触发清理，controllerchange 后刷新 */
+            let swRefreshing = false;
+            navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+              if (swRefreshing) return;
+              swRefreshing = true;
+              location.reload();
             });
-          });
+          }
         }).catch(() => {});
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (swRefreshing) return;
-          swRefreshing = true;
-          location.reload();
-        });
+        navigator.serviceWorker.getRegistrations().then(rs => {
+          rs.forEach(r => { if (r.active && r.active.scriptURL.indexOf('sw.js') !== -1) r.update().catch(() => {}); });
+        }).catch(() => {});
       });
     }
   }
