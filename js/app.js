@@ -133,6 +133,15 @@
     if (!fromHistory) S.addHistory(val, res.type);
     updateBadges();
     renderResult(res);
+    /* 在线翻译（手动开启时）：逐句请求更准的译文，完成后重渲染；失败保持本地翻译 */
+    if (window.Online && window.Online.transEnabled() && res.sentences && res.sentences.length) {
+      window.Online.translateSentences(res.sentences).then(r => {
+        if (!r.ok) { toast('在线翻译不可用，已用本地翻译'); return; }
+        if (window.Speech && window.Speech.isSpeaking && window.Speech.isSpeaking()) return; /* 朗读中不重绘 */
+        if (currentResult === res) renderResult(res);
+        toast('已用在线翻译优化结果');
+      }).catch(() => {});
+    }
   }
 
   function renderResult(res) {
@@ -400,6 +409,8 @@
     $('#rateSlider').value = set.rate || 0.9;
     $('#rateVal').textContent = (set.rate || 0.9).toFixed(2);
     $('#autoDetectSwitch').checked = set.autoDetect !== false;
+    $('#onlineTransSwitch').checked = !!set.onlineTranslate;
+    $('#onlineSpeakSwitch').checked = !!set.onlineSpeak;
     populateVoiceSel();
     $('#dictSize').textContent = window.DICT_SIZE || 0;
   }
@@ -832,6 +843,16 @@
     };
     $('#btnVoiceTest').onclick = () => { Speech.stop(); Speech.speak('Hello, this is my voice. Nice to meet you.'); };
     $('#autoDetectSwitch').onchange = e => { S.setSettings({ autoDetect: e.target.checked }); syncAutoDetect(); toast(e.target.checked ? '已开启自动识别' : '已关闭自动识别'); };
+    /* 在线功能开关（手动开启才联网） */
+    $('#onlineTransSwitch').onchange = e => {
+      S.setSettings({ onlineTranslate: e.target.checked });
+      toast(e.target.checked ? '在线翻译已开启：下次识别起生效' : '在线翻译已关闭');
+    };
+    $('#onlineSpeakSwitch').onchange = e => {
+      S.setSettings({ onlineSpeak: e.target.checked });
+      toast(e.target.checked ? '在线发音已开启' : '在线发音已关闭');
+      if (e.target.checked) { Speech.stop(); setTimeout(() => Speech.speak('Hello, this is my online voice.'), 80); }
+    };
     $('#btnClearHistory').onclick = () => { if (confirm('确定清空识别历史吗？生词本不会被删除')) { S.clearHistory(); renderMe(); toast('已清空'); } };
 
     /* 离线状态 */

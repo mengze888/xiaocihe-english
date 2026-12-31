@@ -151,6 +151,18 @@
           <label class="switch"><input type="checkbox" id="autoDetectSwitch" checked><span class="slider"></span></label>
         </div>
       </div>
+      <div class="card online-card">
+        <div class="card-title">在线功能（默认关闭，手动开启）</div>
+        <div class="setting-row">
+          <span>在线翻译（更准）</span>
+          <label class="switch"><input type="checkbox" id="onlineTransSwitch"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <span>在线发音（更自然）</span>
+          <label class="switch"><input type="checkbox" id="onlineSpeakSwitch"><span class="slider"></span></label>
+        </div>
+        <p class="muted small" style="margin-top:6px">开启后联网调用免费翻译/朗读接口（不采集个人数据）；断网或接口不通时自动退回本地引擎，不影响使用。不开启则完全离线。</p>
+      </div>
       <div class="card install-card">
         <div class="card-title">装到安卓手机桌面</div>
         <ol class="steps">
@@ -213,6 +225,7 @@
 <script src="js/analyzer.js"></script>
 <script src="js/store.js"></script>
 <script src="js/speech.js"></script>
+<script src="js/online.js"></script>
 <script src="ocr/tesseract.min.js"></script>
 
 <!-- 拍照裁剪弹层：框选要识别的区域 -->

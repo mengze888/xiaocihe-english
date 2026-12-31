@@ -199,6 +199,13 @@
     if (!text) return false;
     /* 未显式指定发音人时，用设置里保存的选择 */
     if (!opts.voiceName && window.Store) opts.voiceName = window.Store.getSettings().voiceName || '';
+    /* 在线发音开关打开且网络可用时，优先云端音频（失败自动退回本地） */
+    if (window.Online && window.Online.speakEnabled()) {
+      try { if (window.Online.speak(text, opts)) return true; } catch (e) {}
+    }
+    return speakLocal(text, opts);
+  }
+  function speakLocal(text, opts) {
     const cap = getCapTTS();
     if (cap) return speakNative(cap, text, opts);
     return speakWeb(text, opts);
@@ -206,9 +213,14 @@
   function stop() {
     epoch++;
     if (activeCleanup) { try { activeCleanup(); } catch (e) {} activeCleanup = null; }
+    if (window.Online) { try { window.Online.stop(); } catch (e) {} }
     const cap = getCapTTS();
     if (cap) { try { cap.stop(); } catch (e) {} }
     if (synth) { try { synth.cancel(); } catch (e) {} }
   }
-  window.Speech = { supported, speak, stop, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged };
+  function isSpeaking() {
+    if (window.Online && window.Online.isPlaying()) return true;
+    return !!synth && synth.speaking;
+  }
+  window.Speech = { supported, speak, stop, speakLocal, isSpeaking, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged };
 })();
