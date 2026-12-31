@@ -403,20 +403,29 @@
     populateVoiceSel();
     $('#dictSize').textContent = window.DICT_SIZE || 0;
   }
-  /* 填充发音人下拉（本机英文发音人，按音质排序） */
-  function populateVoiceSel() {
+  /* 填充发音人下拉（本机英文发音人，按音质排序）；列表为空时显示引擎提示 */
+  function populateVoiceSel(retry) {
     if (!window.Speech) return;
     const sel = $('#voiceSel');
+    const hint = $('#voiceHint');
     const cur = S.getSettings().voiceName || '';
     const fill = vs => {
       sel.innerHTML = '<option value="">自动（最自然）</option>' +
         vs.map(v => `<option value="${esc(v.name)}"${v.name === cur ? ' selected' : ''}>${esc(v.name)}${v.lang ? ' · ' + esc(v.lang) : ''}</option>`).join('');
       if (cur && !vs.some(v => v.name === cur)) sel.value = '';
+      /* 只有一个发音人时提示用户可安装更高质量的语音引擎 */
+      if (hint) hint.style.display = (vs.length && vs.length <= 1) ? '' : 'none';
+    };
+    const emptyOrRetry = () => {
+      /* 部分安卓 TTS 引擎初始化慢，首次返回空列表时 800ms 后重试一次 */
+      if (retry !== false) setTimeout(() => populateVoiceSel(false), 800);
     };
     if (window.Speech.listAllVoices) {
-      window.Speech.listAllVoices().then(fill).catch(() => {});
+      window.Speech.listAllVoices().then(vs => { fill(vs); if (!vs.length) emptyOrRetry(); }).catch(() => {});
     } else {
-      fill(window.Speech.listEnglishVoices ? window.Speech.listEnglishVoices() : []);
+      const vs = window.Speech.listEnglishVoices ? window.Speech.listEnglishVoices() : [];
+      fill(vs);
+      if (!vs.length) emptyOrRetry();
     }
   }
   function timeAgo(ts) {

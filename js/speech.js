@@ -54,12 +54,20 @@
     if (cap && typeof cap.getVoices === 'function') {
       try {
         const r = await cap.getVoices();
-        const arr = (r && r.voices) || [];
-        const en = arr
-          .filter(v => /^en/i.test(v.lang || ''))
-          .map(v => ({ name: v.name || v.voiceURI || String(v.id || ''), lang: v.lang, score: voiceScore({ name: v.name, lang: v.lang }) }))
+        const arr = (r && (r.voices || r)) || [];
+        const mapped = arr
+          .map(v => {
+            const n = v.name || v.voiceURI || String(v.id || '');
+            return { name: n, lang: v.lang || '', score: voiceScore({ name: n, lang: v.lang }) };
+          })
+          .filter(v => v.name);
+        /* 先只留英文发音人（lang 以 en 开头，或名字含 english/eng） */
+        const en = mapped
+          .filter(v => /^en/i.test(v.lang || '') || /eng|english/i.test(v.name || ''))
           .sort((a, b) => b.score - a.score);
         if (en.length) return en;
+        /* 手机引擎没有英文标记时，把全部发音人列出来，让用户自己试听挑选 */
+        return mapped.sort((a, b) => b.score - a.score);
       } catch (e) {}
     }
     return listEnglishVoices();

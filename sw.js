@@ -1,4 +1,4 @@
-const CACHE = 'xci-app-v13';
+const CACHE = 'xci-app-v14';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/data-words-a.js', './js/data-words-b.js', './js/data-words-c.js', './js/data-pep.js',
