@@ -33,15 +33,22 @@
   const PRONOUNS = new Set(['i', 'you', 'he', 'she', 'it', 'we', 'they', 'me', 'him', 'her', 'them', 'us', 'my', 'your', 'his', 'its', 'our', 'their', 'this', 'that', 'these', 'those']);
 
   function normalize(text) {
-    return String(text || '')
+    let t = String(text || '')
       .replace(/[\u2019\u2018`]/g, "'")
       .replace(/[\u201c\u201d]/g, '"')
       .replace(/\r\n?/g, '\n')
       /* 带圈序号 ①-⑳ 转成 换行+普通数字，走题号分句 */
       .replace(/[\u2460-\u2473]/g, m => '\n' + (m.charCodeAt(0) - 0x2460 + 1) + ' ')
       .replace(/\u24EA/g, '\n0 ')
+      /* 行首乱码符号清洗（OCR 误读残留）：@ Ⓡ ® 等，不动字母数字 */
+      .replace(/^[ \t]*(?:[@®Ⓡ○●◦*#§$%^&×✓✗.,;:~"'`_\-–—=(\[{]+(?:[ \t]+)?)+/gm, '')
       .replace(/[ \t]+/g, ' ')
       .trim();
+    /* 单独出现的 | ! 还原为大写 I（OCR 误读） */
+    t = t.replace(/(^|[^\w'])\|(?=[\s.,!?]|$)/g, '$1I');
+    t = t.replace(/(^|[^\w'])!(?=[\s.,!?]|$)/g, '$1I');
+    t = t.replace(/^\|(?=[a-z])/gm, 'I ');
+    return t.trim();
   }
 
   function chineseCount(s) {

@@ -1,4 +1,4 @@
-const CACHE = 'xci-app-v10';
+const CACHE = 'xci-app-v11';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/data-words-a.js', './js/data-words-b.js', './js/data-words-c.js', './js/data-pep.js',
@@ -15,6 +15,9 @@ self.addEventListener('install', e => {
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('message', e => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;

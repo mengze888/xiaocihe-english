@@ -49,6 +49,11 @@ t('序号正确 1..7', res2.sentenceNums && res2.sentenceNums.join(',') === '1,2
 t('题号不进朗读文本', res2.sentences.every(s => !/^[①-⑳0-9]\s/.test(s.en)));
 t('每句有中文翻译', res2.sentences.every(s => s.cn));
 
+/* 测试 2.5：直接粘贴乱码文本，分析器也应自动清洗 */
+const res15 = A.analyze(mangled);
+t('分析器直接清洗乱码', res15.sentences.length >= 6 && res15.sentences.every(s => !/^[@Ⓡ®|!\s]/.test(s.en)));
+t('分析器还原 I（Yes, I can）', res15.sentences.some(s => s.en.startsWith('Yes, I can')));
+
 /* 测试 3：普通数字题号（回归） */
 const res3 = A.analyze('1 I can fly a kite. 2 She goes to school by bus. 3 We read books. 4 They play games.');
 t('普通数字分句 4 句', res3.sentenceNums && res3.sentenceNums.length === 4);
