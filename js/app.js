@@ -397,9 +397,27 @@
       ? h.map(x => `<div class="history-item" data-history="${esc(x.text)}"><span>${esc(x.text)}</span><time>${timeAgo(x.at)}</time></div>`).join('')
       : '<p class="muted">还没有识别记录</p>';
     const set = S.getSettings();
-    $$('#rateSeg button').forEach(b => b.classList.toggle('active', Number(b.dataset.rate) === Number(set.rate)));
+    $('#rateSlider').value = set.rate || 0.9;
+    $('#rateVal').textContent = (set.rate || 0.9).toFixed(2);
     $('#autoDetectSwitch').checked = set.autoDetect !== false;
+    populateVoiceSel();
     $('#dictSize').textContent = window.DICT_SIZE || 0;
+  }
+  /* 填充发音人下拉（本机英文发音人，按音质排序） */
+  function populateVoiceSel() {
+    if (!window.Speech) return;
+    const sel = $('#voiceSel');
+    const cur = S.getSettings().voiceName || '';
+    const fill = vs => {
+      sel.innerHTML = '<option value="">自动（最自然）</option>' +
+        vs.map(v => `<option value="${esc(v.name)}"${v.name === cur ? ' selected' : ''}>${esc(v.name)}${v.lang ? ' · ' + esc(v.lang) : ''}</option>`).join('');
+      if (cur && !vs.some(v => v.name === cur)) sel.value = '';
+    };
+    if (window.Speech.listAllVoices) {
+      window.Speech.listAllVoices().then(fill).catch(() => {});
+    } else {
+      fill(window.Speech.listEnglishVoices ? window.Speech.listEnglishVoices() : []);
+    }
   }
   function timeAgo(ts) {
     const d = Date.now() - ts;
@@ -704,11 +722,25 @@
     $('#btnStartReview').onclick = startQuiz;
 
     /* 我的 */
-    $$('#rateSeg button').forEach(b => b.onclick = () => {
-      S.setSettings({ rate: Number(b.dataset.rate) });
-      $$('#rateSeg button').forEach(x => x.classList.toggle('active', x === b));
-      toast('语速已切换');
-    });
+    /* 语速滑块：拖动即时保存，松手试听 */
+    const rateSlider = $('#rateSlider');
+    rateSlider.oninput = e => {
+      const r = Number(e.target.value);
+      $('#rateVal').textContent = r.toFixed(2);
+      S.setSettings({ rate: r });
+    };
+    rateSlider.onchange = () => {
+      Speech.stop();
+      Speech.speak('Hello, I can speak slowly or fast.');
+    };
+    $('#btnRateTest').onclick = () => { Speech.stop(); Speech.speak('Hello, I can speak slowly or fast.'); };
+    /* 发音人选择：换人即试听 */
+    $('#voiceSel').onchange = e => {
+      S.setSettings({ voiceName: e.target.value || '' });
+      Speech.stop();
+      setTimeout(() => Speech.speak('Hello, this is my voice. Nice to meet you.'), 60);
+    };
+    $('#btnVoiceTest').onclick = () => { Speech.stop(); Speech.speak('Hello, this is my voice. Nice to meet you.'); };
     $('#autoDetectSwitch').onchange = e => { S.setSettings({ autoDetect: e.target.checked }); syncAutoDetect(); toast(e.target.checked ? '已开启自动识别' : '已关闭自动识别'); };
     $('#btnClearHistory').onclick = () => { if (confirm('确定清空识别历史吗？生词本不会被删除')) { S.clearHistory(); renderMe(); toast('已清空'); } };
 

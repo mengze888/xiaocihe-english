@@ -8,9 +8,29 @@
     if (!synth) return;
     voices = synth.getVoices() || [];
   }
+  const voiceHooks = [];
   if (synth) {
     loadVoices();
-    if (typeof synth.onvoiceschanged !== 'undefined') synth.onvoiceschanged = loadVoices;
+    if (typeof synth.onvoiceschanged !== 'undefined') {
+      synth.onvoiceschanged = () => { loadVoices(); voiceHooks.forEach(cb => { try { cb(); } catch (e) {} }); };
+    }
+  }
+  function onVoicesChanged(cb) { voiceHooks.push(cb); }
+  const NATURAL_HINTS = [
+    /natural/i,                                          /* Windows 11 / Edge: xxx Online (Natural) */
+    /\b(aria|jenny|guy|ana|emma|brian|ashley|alexa|ava)\b/i, /* 知名的自然英文音色 */
+    /google (us|uk) english/i,                           /* Chrome 内置高质量语音 */
+    /en-us-x-ief-network|en-us-x-sfg-network|-network$/i /* Android Google 高质量网络音 */
+  ];
+  function voiceScore(v) {
+    let s = 0;
+    const n = v.name || '';
+    NATURAL_HINTS.forEach((re, i) => { if (re.test(n)) s += 10 - i; });
+    if (/^en[-_]US/i.test(v.lang || '')) s += 5;
+    else if (/^en/i.test(v.lang || '')) s += 3;
+    else if (/english/i.test(n)) s += 2;
+    if (/female|woman/i.test(n)) s += 1;
+    return s;
   }
   function pickVoice(preferred) {
     if (!voices.length) loadVoices();
@@ -18,10 +38,31 @@
       const exact = voices.find(v => v.name === preferred);
       if (exact) return exact;
     }
-    return voices.find(v => /^en[-_]US/i.test(v.lang))
-      || voices.find(v => /^en/i.test(v.lang))
-      || voices.find(v => /english/i.test(v.name))
-      || null;
+    return voices.slice().sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
+  }
+  /* 设置页用：列出本机可用英文发音人（按音质排） */
+  function listEnglishVoices() {
+    if (!voices.length) loadVoices();
+    return voices
+      .filter(v => /^en/i.test(v.lang || '') || /english/i.test(v.name || ''))
+      .map(v => ({ name: v.name, lang: v.lang, score: voiceScore(v) }))
+      .sort((a, b) => b.score - a.score);
+  }
+  /* APK 原生环境：走 Capacitor TTS 的发音人列表 */
+  async function listAllVoices() {
+    const cap = getCapTTS();
+    if (cap && typeof cap.getVoices === 'function') {
+      try {
+        const r = await cap.getVoices();
+        const arr = (r && r.voices) || [];
+        const en = arr
+          .filter(v => /^en/i.test(v.lang || ''))
+          .map(v => ({ name: v.name || v.voiceURI || String(v.id || ''), lang: v.lang, score: voiceScore({ name: v.name, lang: v.lang }) }))
+          .sort((a, b) => b.score - a.score);
+        if (en.length) return en;
+      } catch (e) {}
+    }
+    return listEnglishVoices();
   }
   function supported() { return !!synth || !!getCapTTS(); }
   /* APK 内的原生 TTS 插件 */
@@ -47,8 +88,10 @@
     const my = ++epoch;
     let boundaryFired = false;
     const ranges = wordRanges(txt);
-    /* web rate 0.62~1.2 → 原生 0.7~1.0 */
-    const rate = (opts.rate || window.Store.getSettings().rate || 0.9) >= 0.8 ? 1.0 : 0.7;
+    /* 语速连续可调 0.5~1.5，用户设置直通原生引擎 */
+    const rate = Math.max(0.5, Math.min(1.5, opts.rate || window.Store.getSettings().rate || 0.9));
+    const speakOpts = { text: txt, lang: 'en-US', rate, pitch: 1, volume: 1.0 };
+    if (opts.voiceName) speakOpts.voice = opts.voiceName;
     const finish = () => { if (my === epoch && opts.onend) opts.onend(); };
     /* 原生插件的词起点事件（若引擎支持） */
     try {
@@ -60,7 +103,14 @@
         if (opts.onboundary) opts.onboundary(ci);
       });
     } catch (e) {}
-    cap.speak({ text: txt, lang: 'en-US', rate, pitch: 1, volume: 1.0 })
+    cap.speak(speakOpts)
+      .catch(() => {
+        /* 指定发音人失败时退回默认发音人再试一次 */
+        if (speakOpts.voice) {
+          delete speakOpts.voice;
+          return cap.speak(speakOpts);
+        }
+      })
       .then(finish)
       .catch(finish);
     /* 兜底估算高亮（原生引擎通常不发事件也照常点亮） */
@@ -139,6 +189,8 @@
   function speak(text, opts) {
     opts = opts || {};
     if (!text) return false;
+    /* 未显式指定发音人时，用设置里保存的选择 */
+    if (!opts.voiceName && window.Store) opts.voiceName = window.Store.getSettings().voiceName || '';
     const cap = getCapTTS();
     if (cap) return speakNative(cap, text, opts);
     return speakWeb(text, opts);
@@ -150,5 +202,5 @@
     if (cap) { try { cap.stop(); } catch (e) {} }
     if (synth) { try { synth.cancel(); } catch (e) {} }
   }
-  window.Speech = { supported, speak, stop, getVoices: () => voices };
+  window.Speech = { supported, speak, stop, getVoices: () => voices, listEnglishVoices, listAllVoices, onVoicesChanged };
 })();

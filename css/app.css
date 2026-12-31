@@ -255,3 +255,10 @@ textarea#inputText::placeholder{color:#9ab2a6;font-size:15px}
 .bank-ex .cn{font-size:13px;color:var(--muted);margin-top:3px}
 .bank-nav{display:flex;gap:10px;margin-top:14px}
 .bank-nav .btn{flex:1}
+
+/* ---------- 语速滑块 & 发音人选择 ---------- */
+.rate-flex{display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end}
+.rate-flex input[type=range]{width:120px;accent-color:var(--green);flex:none}
+.rate-flex select{max-width:170px;font-size:13px;padding:5px 8px;border-radius:8px;border:1px solid #d5e5db;background:#fff;color:#333}
+.rate-flex b{font-size:13px;color:var(--green-dark);min-width:36px;text-align:center;font-variant-numeric:tabular-nums}
+.setting-row > span{flex:none}

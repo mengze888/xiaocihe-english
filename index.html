@@ -131,10 +131,17 @@
         <div class="card-title">朗读设置</div>
         <div class="setting-row">
           <span>朗读语速</span>
-          <div class="segmented" id="rateSeg">
-            <button data-rate="0.7">慢速</button>
-            <button data-rate="0.9" class="active">正常</button>
-            <button data-rate="1.15">稍快</button>
+          <div class="rate-flex">
+            <button class="btn btn-ghost btn-sm" id="btnRateTest" type="button" title="试听当前语速">🔊</button>
+            <input type="range" id="rateSlider" min="0.5" max="1.5" step="0.05" value="0.9" aria-label="朗读语速">
+            <b id="rateVal">0.90</b>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>发音人</span>
+          <div class="rate-flex">
+            <select id="voiceSel" aria-label="发音人选择"><option value="">自动（最自然）</option></select>
+            <button class="btn btn-ghost btn-sm" id="btnVoiceTest" type="button" title="试听当前发音人">🔊</button>
           </div>
         </div>
         <div class="setting-row">
