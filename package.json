@@ -1,0 +1,14 @@
+{
+  "name": "xiaocihe",
+  "private": true,
+  "version": "1.0.0",
+  "description": "小词盒 - 小学英语粘贴自识别学习应用",
+  "dependencies": {
+    "@capacitor/android": "^5.7.0",
+    "@capacitor/core": "^5.7.0",
+    "@capacitor-community/text-to-speech": "^5.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^5.7.0"
+  }
+}

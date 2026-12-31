@@ -1,0 +1,546 @@
+/* 小词盒 · 主控制器 */
+(function () {
+  const $ = (s, root) => (root || document).querySelector(s);
+  const $$ = (s, root) => Array.from((root || document).querySelectorAll(s));
+  const A = window.Analyzer, S = window.Store, T = window.Speech;
+  let currentResult = null;
+  let debounceTimer = null;
+  let currentPage = 'scan';
+  let wordFilter = 'all';
+  let reviewMode = 'mix';
+  let quiz = null;
+
+  /* ---------- 朗读逐词高亮 ---------- */
+  let speakSeq = 0;        /* 朗读批次号：新朗读会中断旧的逐句队列 */
+  let activeHL = [];       /* 当前被点亮的词元素 */
+  let hlBubble = null;     /* 朗读时浮在当前词上方的中文气泡 */
+  function hideBubble() { if (hlBubble) hlBubble.classList.remove('show'); }
+  function clearHL() {
+    activeHL.forEach(el => el.classList.remove('speaking'));
+    activeHL = [];
+    hideBubble();
+  }
+  /* 在单词上方浮出中文释义气泡（优先短语释义，其次单词释义） */
+  function showBubbleFor(el) {
+    let cn = '';
+    const ph = el.closest ? el.closest('.phrase-hit') : null;
+    if (ph && ph.title) cn = ph.title;
+    else {
+      const lu = A.lookup((el.dataset.word || '').toLowerCase());
+      if (lu && lu.found) cn = A.shortCn(lu.entry.cn);
+    }
+    if (!cn) { hideBubble(); return; }
+    if (!hlBubble) {
+      hlBubble = document.createElement('div');
+      hlBubble.id = 'hlCnBubble';
+      document.body.appendChild(hlBubble);
+    }
+    const b = hlBubble;
+    b.textContent = cn;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || 360;
+    b.style.left = Math.min(Math.max(r.left + r.width / 2, 70), vw - 70) + 'px';
+    /* 词太靠上时气泡放到词下方 */
+    if (r.top < 56) b.style.top = (r.bottom + 6) + 'px';
+    else b.style.top = (r.top - 34) + 'px';
+    b.classList.add('show');
+  }
+  /* 生成某句的边界回调：charIndex → 点亮对应单词 */
+  function makeBoundaryFn(sentIdx, sentText) {
+    const container = document.querySelector(`.sent-flow[data-si="${sentIdx}"]`);
+    if (!container) return null;
+    const els = Array.from(container.querySelectorAll('[data-start]'))
+      .map(el => ({ el, s: Number(el.dataset.start), e: Number(el.dataset.end) }))
+      .sort((a, b) => a.s - b.s);
+    if (!els.length) return null;
+    return charIndex => {
+      clearHL();
+      let hit = els.find(x => charIndex >= x.s && charIndex < x.e);
+      if (!hit) { els.forEach(x => { if (x.s <= charIndex) hit = x; }); }
+      if (!hit) hit = els[0];
+      hit.el.classList.add('speaking');
+      activeHL.push(hit.el);
+      showBubbleFor(hit.el);
+    };
+  }
+  /* 朗读 + 高亮：单词/短语/单句直接读；整段按句逐句读，每句内部逐词点亮 */
+  function speakWithHighlight(text, opts) {
+    opts = opts || {};
+    const seq = ++speakSeq;
+    clearHL();
+    T.stop();
+    const res = currentResult;
+    const hasFlow = !!document.querySelector('.sent-flow');
+    if (!res || !res.sentences || !hasFlow) { T.speak(text, opts); return; }
+    const sentIdx = res.sentences.findIndex(s => s.en === text);
+    if (sentIdx >= 0) {
+      T.speak(text, Object.assign({}, opts, {
+        onboundary: makeBoundaryFn(sentIdx, text),
+        onend: () => { if (seq === speakSeq) clearHL(); }
+      }));
+      return;
+    }
+    /* 整段：逐句排队朗读 */
+    let i = 0;
+    const next = () => {
+      if (seq !== speakSeq) return;
+      if (i >= res.sentences.length) { clearHL(); return; }
+      const idx = i;
+      const sent = res.sentences[idx];
+      T.speak(sent.en, Object.assign({}, opts, {
+        onboundary: makeBoundaryFn(idx, sent.en),
+        onend: () => { if (seq !== speakSeq) return; i = idx + 1; setTimeout(next, 150); }
+      }));
+    };
+    next();
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove('show'), 2000);
+  }
+  function gradeName(g) { return ['', '', '', '三年级', '四年级', '五年级', '六年级'][g] || '小学超纲'; }
+
+  /* ---------- 导航 ---------- */
+  function switchPage(name) {
+    currentPage = name;
+    $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
+    $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.page === name));
+    if (name === 'words') renderWords();
+    if (name === 'review') renderReviewHome();
+    if (name === 'me') renderMe();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  /* ---------- 识别页 ---------- */
+  function runRecognize(text, fromHistory) {
+    const val = String(text || '').trim();
+    if (!val) { $('#resultArea').innerHTML = ''; $('#statusText').textContent = '等待粘贴'; return; }
+    const res = A.analyze(val);
+    currentResult = res;
+    $('#statusText').textContent = '已自动识别';
+    if (res.chineseRatio > 0.6) {
+      $('#resultArea').innerHTML = `<div class="card"><div class="empty-state">
+        <h3>检测到中文啦</h3><p>请复制英文单词或句子，粘贴进来就会自动识别哦～</p></div></div>`;
+      return;
+    }
+    $('#inputText').value = val;
+    if (!fromHistory) S.addHistory(val, res.type);
+    updateBadges();
+    renderResult(res);
+  }
+
+  function renderResult(res) {
+    const typeName = { word: '单词', phrase: '短语', sentence: '句子', paragraph: '短文', chinese: '中文' }[res.type] || '文本';
+    const grade = res.grade <= 6 ? gradeName(res.grade) + '词汇' : '拓展词汇';
+    const saved = S.getWords().map(w => w.key);
+    const unknownSet = new Set(res.unknownWords);
+
+    let chipsHtml = '';
+    res.sentences.forEach((sent, si) => {
+      const numLabel = (res.sentenceNums && res.sentenceNums[si]) || si + 1;
+      if (res.sentences.length > 1) chipsHtml += `<div class="section-label">第 ${numLabel} 句</div>`;
+      chipsHtml += `<div class="sent-flow" data-si="${si}">`;
+      const phraseByStart = new Map();
+      sent.phrases.forEach(p => phraseByStart.set(p.start, p));
+      const wordTokens = sent.tokens.filter(t => t.isWord || t.isNum);
+      let activeEnd = -1;
+      wordTokens.forEach(t => {
+        if (activeEnd >= 0 && t.start >= activeEnd) { chipsHtml += '</span>'; activeEnd = -1; }
+        const pStart = phraseByStart.get(t.start);
+        if (pStart) { chipsHtml += `<span class="phrase-hit" title="${esc(pStart.cn)}">`; activeEnd = pStart.end; }
+        const posAttr = `data-start="${t.start}" data-end="${t.end}"`;
+        if (t.isWord) {
+          const lu = A.lookup(t.lower);
+          const cls = !lu || !lu.found ? 'unknown' : (lu.derived ? 'derived' : 'known');
+          const tip = !lu || !lu.found ? '点我记单词' : (lu.derived ? lu.note : A.shortCn(lu.entry.cn));
+          chipsHtml += `<button type="button" class="w-chip ${cls}" ${posAttr} data-word="${esc(t.raw)}" data-key="${esc(lu ? lu.key : t.lower)}" title="${esc(tip)}">${esc(t.raw)}</button>`;
+        } else {
+          chipsHtml += `<span class="w-chip" ${posAttr}>${esc(t.raw)}</span>`;
+        }
+      });
+      if (activeEnd >= 0) chipsHtml += '</span>';
+      chipsHtml += '</div>';
+      if (si < res.sentences.length - 1) chipsHtml += '<br>';
+    });
+
+    const grammarHtml = res.sentences.flatMap(s => s.grammar).filter((g, i, arr) => arr.findIndex(x => x.id === g.id) === i);
+    const grammarBlock = grammarHtml.length
+      ? `<div class="section-label">语法小课堂</div><div class="grammar-list">${grammarHtml.map(g => `
+          <div class="grammar-item"><div class="grammar-name">${esc(g.name)}${g.evidence ? `<span class="grammar-ev">${esc(g.evidence)}</span>` : ''}</div>
+          <div class="grammar-explain">${esc(g.explain)}</div></div>`).join('')}</div>`
+      : '';
+
+    const transHtml = res.sentences.map((s, i) => `
+      <div class="sentence-block">
+        <div class="sentence-en">${esc(s.en)}</div>
+        <div class="sentence-cn">${esc(s.cn)}</div>
+        <div class="sentence-meta"><span class="badge badge-gray">${esc(s.method)}</span>
+          <button type="button" data-speak="${esc(s.en)}">朗读这句</button></div>
+      </div>`).join('');
+
+    const unknownHtml = res.unknownWords.length
+      ? `<div class="section-label">生词提示（点词看释义 / 收藏）</div><div class="unknown-list">${res.unknownWords.map(w =>
+          `<button type="button" class="unknown-chip" data-word="${esc(w)}" data-key="${esc(w)}">${esc(w)}</button>`).join('')}</div>`
+      : '';
+
+    const allSaved = res.unique.filter(u => !saved.includes(u.key)).length === 0;
+    $('#resultArea').innerHTML = `
+      <div class="card">
+        <div class="result-head">
+          <span class="badge badge-green">${typeName}</span>
+          <span class="badge badge-blue">${grade}</span>
+          <span class="badge badge-gray">${res.wordCount} 个词</span>
+          <div class="result-tools">
+            <button class="icon-btn" type="button" data-speak="${esc(res.raw)}">
+              <svg viewBox="0 0 24 24" class="ic"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>朗读
+            </button>
+            <button class="icon-btn" type="button" data-speak="${esc(res.raw)}" data-slow="1">慢速</button>
+          </div>
+        </div>
+        <div class="section-label">逐词点读</div>
+        <div class="word-flow">${chipsHtml}</div>
+        <div class="legend"><span><i style="background:#fff;border:1px solid #cfe3d8"></i>课内词</span><span><i style="background:#e7f7ef"></i>短语</span><span><i style="background:#fff2e4;border:1px solid #f08a2e"></i>需重点记</span></div>
+        <div class="tap-hint">点任意单词，可看音标、例句、加入生词本</div>
+        ${unknownHtml}
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="card-title">整句翻译</div><div class="mini-tag">本地规则</div></div>
+        <div class="translation">${transHtml}</div>
+      </div>
+      ${grammarBlock ? `<div class="card"><div class="card-title">语法小课堂</div>${grammarBlock.replace(/<div class="section-label">语法小课堂<\/div>/, '')}</div>` : ''}
+      <div class="card" style="background:#fbfefc">
+        <button class="btn btn-primary" style="width:100%" type="button" id="btnSaveNewWords" ${allSaved ? 'disabled' : ''}>
+          ${allSaved ? '本句单词都已收藏' : '把本句新词加入生词本'}
+        </button>
+      </div>`;
+  }
+
+  /* ---------- 单词详情弹层 ---------- */
+  function openWordSheet(word, key, derivedNote) {
+    const lu = A.lookup(word);
+    const isSaved = S.hasWord(key || word);
+    const entry = lu && lu.found ? lu.entry : null;
+    const phrase = (currentResult && currentResult.sentences || []).flatMap(s => s.phrases).find(p => p.text.toLowerCase().includes((word || '').toLowerCase()));
+    let cn = entry ? entry.cn : '';
+    const note = derivedNote || (lu && lu.note) || '';
+
+    $('#sheetBody').innerHTML = `
+      <div class="sheet-word">${esc(entry ? entry.w : word)}</div>
+      ${entry && entry.ph ? `<div class="sheet-ph">/${esc(entry.ph)}/</div>` : ''}
+      <div class="sheet-cn">
+        ${entry && entry.pos ? `<span class="sheet-pos">${esc(entry.pos)}</span>` : ''}
+        ${entry ? esc(entry.cn) : '<span style="color:var(--muted);font-size:15px">小学核心词库暂未收录，可以自己记一个意思</span>'}
+      </div>
+      ${phrase ? `<div class="sheet-note" style="background:var(--green-soft);color:var(--green-dark)">短语：${esc(phrase.text)} → ${esc(phrase.cn)}</div>` : ''}
+      ${note ? `<div class="sheet-note">${esc(note)}</div>` : ''}
+      ${!entry ? `<div style="margin-top:12px"><input id="customCn" type="text" placeholder="输入中文意思（可选）" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;outline:none"></div>` : ''}
+      ${entry && entry.ex ? `<div class="sheet-ex"><div class="en">${esc(entry.ex)}</div><div class="cn">${esc(entry.exCn)}</div></div>` : ''}
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" type="button" id="sheetSpeak">朗读</button>
+        <button class="btn btn-primary" type="button" id="sheetSave">${isSaved ? '已收藏 · 移除' : '加入生词本'}</button>
+      </div>
+      ${isSaved ? `<button class="btn btn-warn" style="width:100%;margin-top:8px" type="button" id="sheetDelete">从生词本删除</button>` : ''}`;
+    $('#sheetBackdrop').classList.add('show');
+    $('#wordSheet').classList.add('show');
+    $('#wordSheet').setAttribute('aria-hidden', 'false');
+
+    $('#sheetSpeak').onclick = () => T.speak(entry ? entry.w : word);
+    $('#sheetSave').onclick = () => {
+      const k = entry ? entry.w.toLowerCase() : (key || word).toLowerCase();
+      if (S.hasWord(k)) { S.removeWord(k); toast('已移出生词本'); closeSheet(); updateBadges(); if (currentPage === 'words') renderWords(); if (currentResult) renderResult(currentResult); return; }
+      const custom = $('#customCn') ? $('#customCn').value.trim() : '';
+      S.addWord({ key: k, w: entry ? entry.w : word, ph: entry ? entry.ph : '', pos: entry ? entry.pos : '',
+        cn: entry ? entry.cn : custom, grade: entry ? entry.grade : 7, ex: entry ? entry.ex : '', exCn: entry ? entry.exCn : '' });
+      toast('已加入生词本'); closeSheet(); updateBadges();
+      if (currentPage === 'words') renderWords();
+      if (currentResult) renderResult(currentResult);
+    };
+    if ($('#sheetDelete')) $('#sheetDelete').onclick = () => {
+      S.removeWord((entry ? entry.w : word).toLowerCase()); toast('已删除'); closeSheet(); updateBadges();
+      if (currentPage === 'words') renderWords();
+      if (currentResult) renderResult(currentResult);
+    };
+  }
+  function closeSheet() {
+    $('#sheetBackdrop').classList.remove('show');
+    $('#wordSheet').classList.remove('show');
+    $('#wordSheet').setAttribute('aria-hidden', 'true');
+  }
+
+  /* ---------- 生词本 ---------- */
+  function renderWords() {
+    const all = S.getWords();
+    $('#wordsSummary').textContent = all.length ? `共 ${all.length} 个词 · 已掌握 ${all.filter(w => (w.mastery || 0) >= 3).length} 个` : '还没有收藏的单词';
+    const q = ($('#wordSearch').value || '').trim().toLowerCase();
+    const list = all.filter(w => {
+      if (wordFilter !== 'all' && String(w.grade) !== wordFilter) return false;
+      if (q && !(`${w.w} ${w.cn}`.toLowerCase().includes(q))) return false;
+      return true;
+    });
+    if (!list.length) {
+      $('#wordsList').innerHTML = `<div class="card"><div class="empty-state">
+        <h3>${all.length ? '没有找到符合条件的词' : '生词本还是空的'}</h3>
+        <p>${all.length ? '换个词或筛选条件试试' : '在「识别」页点单词，就能加入生词本啦'}</p></div></div>`;
+      return;
+    }
+    $('#wordsList').innerHTML = list.map(w => `
+      <div class="word-row">
+        <div class="word-row-main" data-open-word="${esc(w.key)}" data-word="${esc(w.w)}">
+          <div class="word-row-top"><span class="word-row-w">${esc(w.w)}</span>${w.ph ? `<span class="word-row-ph">/${esc(w.ph)}/</span>` : ''}
+            <span class="badge badge-gray">${gradeName(Number(w.grade))}</span></div>
+          <div class="word-row-cn">${esc(w.cn || '（未填中文意思）')}</div>
+          <div class="stars">${'★'.repeat(Math.min(5, w.mastery || 0))}${'☆'.repeat(5 - Math.min(5, w.mastery || 0))}</div>
+        </div>
+        <div class="word-row-actions">
+          <button class="mini-btn" type="button" data-speak="${esc(w.w)}" title="朗读"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+          <button class="mini-btn del" type="button" data-del-word="${esc(w.key)}" title="删除"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
+        </div>
+      </div>`).join('');
+  }
+
+  /* ---------- 复习 ---------- */
+  function renderReviewHome() {
+    const words = S.getWords();
+    $('#reviewHint').textContent = words.length
+      ? `生词本里有 ${words.length} 个词，每次练最多 10 题`
+      : '先去「识别」页点单词收藏，就能来复习啦';
+    $('#btnStartReview').disabled = !words.length;
+    $('#btnStartReview').textContent = words.length ? '开始复习' : '先去收藏几个生词';
+    $('#reviewQuiz').classList.add('hidden');
+    $('#reviewHome').classList.remove('hidden');
+  }
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  function startQuiz() {
+    const pool = shuffle(S.getWords()).slice(0, 10);
+    if (!pool.length) return;
+    quiz = { items: pool, idx: 0, correct: 0, answered: false, mode: reviewMode };
+    $('#reviewHome').classList.add('hidden');
+    $('#reviewQuiz').classList.remove('hidden');
+    showQuestion();
+  }
+  function showQuestion() {
+    if (!quiz) return;
+    if (quiz.idx >= quiz.items.length) {
+      const pct = Math.round(quiz.correct / quiz.items.length * 100);
+      const cheer = pct >= 90 ? '太棒了，全都记得牢牢的！' : pct >= 60 ? '不错哦，再多练几次就记住啦！' : '别灰心，生词多见几次就熟啦！';
+      $('#reviewQuiz').innerHTML = `<div class="card quiz-result">
+        <div class="quiz-score">${pct}%</div>
+        <h3>答对 ${quiz.correct} / ${quiz.items.length} 题</h3><p>${cheer}</p>
+        <button class="btn btn-primary btn-lg" type="button" id="btnAgain">再来一轮</button>
+        <button class="btn btn-ghost btn-lg" type="button" id="btnBackWords">回到生词本</button>
+      </div>`;
+      $('#btnAgain').onclick = startQuiz;
+      $('#btnBackWords').onclick = () => switchPage('words');
+      return;
+    }
+    const cur = quiz.items[quiz.idx];
+    quiz.answered = false;
+    let mode = quiz.mode;
+    if (mode === 'mix') mode = Math.random() < 0.5 ? 'en2cn' : 'cn2en';
+    quiz.currentMode = mode;
+    const prompt = mode === 'en2cn' ? cur.w : (cur.cn || cur.w);
+    const promptSub = mode === 'en2cn' ? (cur.ph ? '/' + cur.ph + '/' : '') : '选出对应的英文单词';
+    const others = shuffle(S.getWords().filter(w => w.key !== cur.key && (mode === 'en2cn' ? w.cn : w.w))).slice(0, 3);
+    const correctVal = mode === 'en2cn' ? (cur.cn || '（未填意思）') : cur.w;
+    const opts = shuffle([{ text: correctVal, ok: true }, ...others.map(w => ({ text: mode === 'en2cn' ? w.cn : w.w, ok: false }))]);
+
+    $('#reviewQuiz').innerHTML = `
+      <div class="card">
+        <div class="quiz-progress"><i style="width:${(quiz.idx / quiz.items.length * 100)}%"></i></div>
+        <div class="quiz-top"><span>第 ${quiz.idx + 1} / ${quiz.items.length} 题</span><span>已答对 ${quiz.correct}</span></div>
+        <div class="quiz-q">${esc(prompt)}</div>
+        <div class="quiz-ph">${esc(promptSub)} ${mode === 'en2cn' ? '<button type="button" id="quizSpeak" class="icon-btn" style="margin-left:6px">听发音</button>' : ''}</div>
+        <div class="quiz-options">${opts.map(o => `<button type="button" class="quiz-opt" data-ok="${o.ok ? '1' : ''}">${esc(o.text)}</button>`).join('')}</div>
+        <div class="quiz-feedback" id="quizFeedback"></div>
+        <button class="btn btn-primary btn-lg hidden" type="button" id="btnNext">下一题</button>
+      </div>`;
+    if ($('#quizSpeak')) $('#quizSpeak').onclick = () => T.speak(cur.w);
+    $$('.quiz-opt').forEach(btn => btn.onclick = () => {
+      if (quiz.answered) return;
+      quiz.answered = true;
+      const ok = btn.dataset.ok === '1';
+      $$('.quiz-opt').forEach(b => {
+        if (b.dataset.ok === '1') b.classList.add('correct');
+        else if (b === btn) b.classList.add('wrong');
+      });
+      if (ok) quiz.correct++;
+      S.markReview(cur.key, ok);
+      const fb = $('#quizFeedback');
+      fb.className = 'quiz-feedback ' + (ok ? 'ok' : 'no');
+      fb.textContent = ok ? '答对啦！真厉害' : '再记一下：' + cur.w + ' → ' + (cur.cn || '（未填意思）');
+      $('#btnNext').classList.remove('hidden');
+      $('#btnNext').textContent = quiz.idx === quiz.items.length - 1 ? '看结果' : '下一题';
+      updateBadges();
+    });
+    $('#btnNext').onclick = () => { quiz.idx++; showQuestion(); };
+  }
+
+  /* ---------- 我的 ---------- */
+  function renderMe() {
+    const st = S.getStats(), words = S.getWords();
+    $('#statLookups').textContent = st.lookups || 0;
+    $('#statWords').textContent = words.length;
+    $('#statReviews').textContent = st.reviews || 0;
+    $('#statAcc').textContent = (st.reviews ? Math.round(st.correct / st.reviews * 100) : 0) + '%';
+    const h = S.getHistory();
+    $('#historyList').innerHTML = h.length
+      ? h.map(x => `<div class="history-item" data-history="${esc(x.text)}"><span>${esc(x.text)}</span><time>${timeAgo(x.at)}</time></div>`).join('')
+      : '<p class="muted">还没有识别记录</p>';
+    const set = S.getSettings();
+    $$('#rateSeg button').forEach(b => b.classList.toggle('active', Number(b.dataset.rate) === Number(set.rate)));
+    $('#autoDetectSwitch').checked = set.autoDetect !== false;
+    $('#dictSize').textContent = window.DICT_SIZE || 0;
+  }
+  function timeAgo(ts) {
+    const d = Date.now() - ts;
+    if (d < 60000) return '刚刚';
+    if (d < 3600000) return Math.floor(d / 60000) + '分钟前';
+    if (d < 86400000) return Math.floor(d / 3600000) + '小时前';
+    return Math.floor(d / 86400000) + '天前';
+  }
+  function updateBadges() {
+    const n = S.getWords().length;
+    $('#tabWordCount').textContent = n > 99 ? '99+' : n;
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  function bind() {
+    $$('.tab').forEach(b => b.onclick = () => switchPage(b.dataset.page));
+    $('#sheetBackdrop').onclick = closeSheet;
+
+    const input = $('#inputText');
+    function scheduleDetect(delay) {
+      clearTimeout(debounceTimer);
+      $('#statusText').textContent = '识别中…';
+      debounceTimer = setTimeout(() => runRecognize(input.value), delay);
+    }
+    function syncAutoDetect() {
+      const on = S.getSettings().autoDetect !== false;
+      $('#btnRecognize').classList.toggle('hidden', on);
+    }
+    input.addEventListener('input', () => {
+      if (S.getSettings().autoDetect !== false) scheduleDetect(380);
+      else $('#statusText').textContent = '点「识别」按钮开始';
+    });
+    input.addEventListener('paste', () => {
+      if (S.getSettings().autoDetect !== false) scheduleDetect(80);
+    });
+    $('#btnRecognize').onclick = () => runRecognize(input.value);
+    syncAutoDetect();
+    $('#btnPaste').onclick = async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          const txt = await navigator.clipboard.readText();
+          if (txt) { input.value = txt.trim(); runRecognize(input.value); return; }
+        }
+        throw new Error('no web clipboard');
+      } catch (e) {
+        /* APK 内走原生剪贴板插件 */
+        try {
+          const C = window.Capacitor;
+          if (C && C.Plugins && C.Plugins.Clipboard) {
+            const { value } = await C.Plugins.Clipboard.read();
+            if (value) { input.value = String(value).trim(); runRecognize(input.value); return; }
+          }
+        } catch (e2) {}
+        input.focus();
+        toast('请长按输入框，点「粘贴」');
+      }
+    };
+    $('#btnClear').onclick = () => { input.value = ''; $('#resultArea').innerHTML = ''; $('#statusText').textContent = '等待粘贴'; currentResult = null; };
+    $$('[data-demo]').forEach(b => b.onclick = () => { input.value = b.dataset.demo; runRecognize(input.value); });
+
+    /* 全局点击代理 */
+    document.addEventListener('click', e => {
+      const sp = e.target.closest('[data-speak]');
+      if (sp) { speakWithHighlight(sp.dataset.speak, { rate: sp.dataset.slow ? 0.62 : undefined }); return; }
+      const chip = e.target.closest('.w-chip[data-word], .unknown-chip[data-word]');
+      if (chip) { openWordSheet(chip.dataset.word, chip.dataset.key); return; }
+      const openW = e.target.closest('[data-open-word]');
+      if (openW) { openWordSheet(openW.dataset.word, openW.dataset.openWord); return; }
+      const delW = e.target.closest('[data-del-word]');
+      if (delW) { S.removeWord(delW.dataset.delWord); updateBadges(); renderWords(); toast('已删除'); return; }
+      const hist = e.target.closest('[data-history]');
+      if (hist) { switchPage('scan'); runRecognize(hist.dataset.history, true); return; }
+    });
+
+    document.addEventListener('click', e => {
+      if (!e.target.closest('#btnSaveNewWords')) return;
+      if (!currentResult) return;
+      const saved = S.getWords().map(w => w.key);
+      let n = 0;
+      currentResult.unique.forEach(u => {
+        if (saved.includes(u.key)) return;
+        const en = u.entry;
+        if (S.addWord({ key: u.key, w: en ? en.w : u.raw, ph: en ? en.ph : '', pos: en ? en.pos : '', cn: en ? en.cn : '', grade: en ? en.grade : 7, ex: en ? en.ex : '', exCn: en ? en.exCn : '' })) n++;
+      });
+      toast(n ? `已收藏 ${n} 个新词` : '没有可收藏的新词');
+      updateBadges(); renderResult(currentResult);
+    });
+
+    /* 生词本 */
+    $('#wordSearch').addEventListener('input', renderWords);
+    $$('#wordFilters .filter').forEach(b => b.onclick = () => {
+      wordFilter = b.dataset.grade;
+      $$('#wordFilters .filter').forEach(x => x.classList.toggle('active', x === b));
+      renderWords();
+    });
+    $('#btnExport').onclick = () => {
+      const blob = new Blob([S.exportData()], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = '小词盒-生词本.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast('已导出备份文件');
+    };
+    $('#btnImport').onclick = () => $('#importFile').click();
+    $('#importFile').onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { try { S.importData(r.result); updateBadges(); renderWords(); toast('导入成功'); } catch (err) { toast('文件格式不对'); } };
+      r.readAsText(f);
+      e.target.value = '';
+    };
+
+    /* 复习 */
+    $$('#modeRow .filter').forEach(b => b.onclick = () => {
+      reviewMode = b.dataset.mode;
+      $$('#modeRow .filter').forEach(x => x.classList.toggle('active', x === b));
+    });
+    $('#btnStartReview').onclick = startQuiz;
+
+    /* 我的 */
+    $$('#rateSeg button').forEach(b => b.onclick = () => {
+      S.setSettings({ rate: Number(b.dataset.rate) });
+      $$('#rateSeg button').forEach(x => x.classList.toggle('active', x === b));
+      toast('语速已切换');
+    });
+    $('#autoDetectSwitch').onchange = e => { S.setSettings({ autoDetect: e.target.checked }); syncAutoDetect(); toast(e.target.checked ? '已开启自动识别' : '已关闭自动识别'); };
+    $('#btnClearHistory').onclick = () => { if (confirm('确定清空识别历史吗？生词本不会被删除')) { S.clearHistory(); renderMe(); toast('已清空'); } };
+
+    /* 离线状态 */
+    function updateOnline() { $('#offlineBadge').textContent = navigator.onLine ? '离线可用' : '离线中 · 正常使用'; }
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    updateOnline();
+  }
+
+  /* ---------- 启动 ---------- */
+  function init() {
+    bind();
+    updateBadges();
+    renderMe();
+    if ('serviceWorker' in navigator && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  }
+  init();
+})();

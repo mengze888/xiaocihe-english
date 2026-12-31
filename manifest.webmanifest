@@ -1,0 +1,17 @@
+{
+  "name": "小词盒 · 小学英语自识别",
+  "short_name": "小词盒",
+  "description": "复制英文粘贴即自动识别：翻译、逐词释义、语法拆解、朗读与生词复习，离线可用。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f8f4",
+  "theme_color": "#22A06B",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

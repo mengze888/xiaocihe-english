@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#22A06B">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="小词盒">
+  <meta name="description" content="小学英语粘贴自识别学习应用：复制英文粘贴即自动翻译、逐词释义、语法拆解、朗读与生词复习，离线可用。">
+  <title>小词盒 · 小学英语自识别</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 36"><rect x="3" y="5" width="30" height="26" rx="6" fill="currentColor" opacity=".16"/><path d="M10 12h16M10 18h16M10 24h10" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="26" cy="24" r="3" fill="currentColor"/></svg></div>
+      <div>
+        <div class="brand-title">小词盒</div>
+        <div class="brand-sub">复制粘贴 · 自动读懂</div>
+      </div>
+    </div>
+    <span class="offline-badge" id="offlineBadge">离线可用</span>
+  </header>
+
+  <main id="main">
+    <!-- 识别页 -->
+    <section class="page active" id="page-scan">
+      <div class="card input-card">
+        <div class="card-head">
+          <div class="card-title">粘贴英文，自动识别</div>
+          <div class="mini-tag">不用点按钮</div>
+        </div>
+        <textarea id="inputText" rows="4" spellcheck="false" autocapitalize="off" placeholder="把手机上复制的英文粘贴到这里&#10;比如：I like apples. 或 There is a book on the desk."></textarea>
+        <div class="input-actions">
+          <button class="btn btn-primary" id="btnPaste" type="button">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M8 4h8a2 2 0 0 1 2 2v1h1a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1V6a2 2 0 0 1 2-2zm0 3h8V6H8v1z"/></svg>
+            粘贴
+          </button>
+          <button class="btn btn-ghost" id="btnClear" type="button">清空</button>
+          <button class="btn btn-primary hidden" id="btnRecognize" type="button">识别</button>
+          <span class="status" id="statusText">等待粘贴</span>
+        </div>
+        <div class="demo-row">
+          <span class="demo-label">试试例句</span>
+          <button class="chip" data-demo="I like apples.">I like apples.</button>
+          <button class="chip" data-demo="There is a book on the desk.">There is a book…</button>
+          <button class="chip" data-demo="He is reading a book now.">He is reading…</button>
+          <button class="chip" data-demo="I went to the park yesterday.">I went to the park…</button>
+        </div>
+      </div>
+
+      <div id="resultArea"></div>
+    </section>
+
+    <!-- 生词本 -->
+    <section class="page" id="page-words">
+      <div class="section-head">
+        <div>
+          <h2>我的生词本</h2>
+          <p class="muted" id="wordsSummary">还没有收藏的单词</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost btn-sm" id="btnExport" type="button">导出</button>
+          <button class="btn btn-ghost btn-sm" id="btnImport" type="button">导入</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+      </div>
+      <div class="search-bar">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M10 4a6 6 0 1 0 3.8 10.7l4.7 4.7 1.4-1.4-4.7-4.7A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+        <input id="wordSearch" type="search" placeholder="搜索单词或中文意思">
+      </div>
+      <div class="filter-row" id="wordFilters">
+        <button class="filter active" data-grade="all">全部</button>
+        <button class="filter" data-grade="3">三年级</button>
+        <button class="filter" data-grade="4">四年级</button>
+        <button class="filter" data-grade="5">五年级</button>
+        <button class="filter" data-grade="6">六年级</button>
+        <button class="filter" data-grade="7">超纲词</button>
+      </div>
+      <div id="wordsList" class="words-list"></div>
+    </section>
+
+    <!-- 复习 -->
+    <section class="page" id="page-review">
+      <div id="reviewHome" class="review-home">
+        <div class="card hero-card">
+          <div class="hero-illustration" aria-hidden="true">
+            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="#E6F6EE"/><rect x="30" y="36" width="60" height="48" rx="10" fill="#22A06B"/><path d="M44 52h32M44 64h24M44 76h16" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="88" cy="34" r="12" fill="#FF9F43"/><path d="M83 34l4 4 7-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <h2>生词小测验</h2>
+          <p class="muted" id="reviewHint">先去「识别」页点单词收藏，就能来复习啦</p>
+          <div class="mode-row" id="modeRow">
+            <button class="filter active" data-mode="mix">混合</button>
+            <button class="filter" data-mode="en2cn">看英文选中文</button>
+            <button class="filter" data-mode="cn2en">看中文选英文</button>
+          </div>
+          <button class="btn btn-primary btn-lg" id="btnStartReview" type="button">开始复习</button>
+        </div>
+      </div>
+      <div id="reviewQuiz" class="review-quiz hidden"></div>
+    </section>
+
+    <!-- 我的 -->
+    <section class="page" id="page-me">
+      <div class="card stats-card">
+        <div class="card-title">学习小档案</div>
+        <div class="stats-grid">
+          <div class="stat"><b id="statLookups">0</b><span>识别次数</span></div>
+          <div class="stat"><b id="statWords">0</b><span>生词数</span></div>
+          <div class="stat"><b id="statReviews">0</b><span>复习题数</span></div>
+          <div class="stat"><b id="statAcc">0%</b><span>正确率</span></div>
+        </div>
+      </div>
+      <div class="card settings-card">
+        <div class="card-title">朗读设置</div>
+        <div class="setting-row">
+          <span>朗读语速</span>
+          <div class="segmented" id="rateSeg">
+            <button data-rate="0.7">慢速</button>
+            <button data-rate="0.9" class="active">正常</button>
+            <button data-rate="1.15">稍快</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>粘贴后自动识别</span>
+          <label class="switch"><input type="checkbox" id="autoDetectSwitch" checked><span class="slider"></span></label>
+        </div>
+      </div>
+      <div class="card install-card">
+        <div class="card-title">装到安卓手机桌面</div>
+        <ol class="steps">
+          <li>用手机 Chrome 打开这个应用（需先部署为网址）</li>
+          <li>点右上角菜单「⋮」→「安装应用」或「添加到主屏幕」</li>
+          <li>确认后桌面会出现「小词盒」图标，点开即可全屏使用</li>
+        </ol>
+        <p class="muted small">装好后可离线使用；朗读使用手机自带的英语语音。</p>
+      </div>
+      <div class="card history-card">
+        <div class="card-head">
+          <div class="card-title">最近识别</div>
+          <button class="btn btn-ghost btn-sm" id="btnClearHistory" type="button">清空</button>
+        </div>
+        <div id="historyList"></div>
+      </div>
+      <div class="about-foot">小词盒 · 小学三至六年级 · 内置 <span id="dictSize">0</span> 词 · 本地离线运行</div>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab active" data-page="scan" type="button">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 4v2h12V9H6zm0 4v2h7v-2H6z"/></svg>
+      <span>识别</span>
+    </button>
+    <button class="tab" data-page="words" type="button">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M5 3h11a3 3 0 0 1 3 3v15l-8.5-3.5L2 21V6a3 3 0 0 1 3-3zm2 5v2h8V8H7zm0 4v2h6v-2H7z"/></svg>
+      <span>生词本</span>
+      <em class="tab-badge" id="tabWordCount">0</em>
+    </button>
+    <button class="tab" data-page="review" type="button">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5-4.7-4.6 6.5-.9L12 3z"/></svg>
+      <span>复习</span>
+    </button>
+    <button class="tab" data-page="me" type="button">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 10c4.4 0 8 2.2 8 5v1H4v-1c0-2.8 3.6-5 8-5z"/></svg>
+      <span>我的</span>
+    </button>
+  </nav>
+
+  <!-- 单词详情弹层 -->
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <div class="sheet" id="wordSheet" aria-hidden="true">
+    <div class="sheet-handle"></div>
+    <div id="sheetBody"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="js/data-words-a.js"></script>
+<script src="js/data-words-b.js"></script>
+<script src="js/data-words-c.js"></script>
+<script src="js/data-words.js"></script>
+<script src="js/data-extra.js"></script>
+<script src="js/analyzer.js"></script>
+<script src="js/store.js"></script>
+<script src="js/speech.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
