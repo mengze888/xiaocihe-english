@@ -637,13 +637,92 @@
 
     async function runOcr(file) {
       if (currentPage !== 'scan') switchPage('scan');
+      if (location.protocol === 'file:') {
+        toast('本地文件方式打开无法用拍照识别，请用预览链接打开');
+        return;
+      }
+      openCrop(file);
+    }
+
+    /* ---------- 拍照裁剪：先框选区域，再识别 ---------- */
+    let cropFile = null;
+    function openCrop(file) {
+      cropFile = file;
+      const img = $('#cropImg');
+      $('#cropSel').classList.add('hidden');
+      img.style.width = '';
+      img.src = URL.createObjectURL(file);
+      $('#cropOverlay').classList.remove('hidden');
+    }
+    function closeCrop() {
+      const img = $('#cropImg');
+      if (img.src && img.src.indexOf('blob:') === 0) { try { URL.revokeObjectURL(img.src); } catch (e) {} }
+      img.removeAttribute('src');
+      $('#cropOverlay').classList.add('hidden');
+    }
+    function bindCrop() {
+      const wrap = $('#cropWrap'), img = $('#cropImg'), sel = $('#cropSel');
+      let start = null, rectImg = null; /* 选框坐标：相对图片左上角（显示像素） */
+      const measure = () => {
+        const wr = wrap.getBoundingClientRect(), ir = img.getBoundingClientRect();
+        return { ir, ox: ir.left - wr.left + wrap.scrollLeft, oy: ir.top - wr.top + wrap.scrollTop };
+      };
+      const clampPt = (e, m) => ({
+        x: Math.min(Math.max(e.clientX - m.ir.left, 0), m.ir.width),
+        y: Math.min(Math.max(e.clientY - m.ir.top, 0), m.ir.height)
+      });
+      const render = () => {
+        const m = measure();
+        sel.style.left = (rectImg.x + m.ox) + 'px';
+        sel.style.top = (rectImg.y + m.oy) + 'px';
+        sel.style.width = rectImg.w + 'px';
+        sel.style.height = rectImg.h + 'px';
+        sel.classList.remove('hidden');
+      };
+      wrap.addEventListener('pointerdown', e => {
+        if (e.target.tagName === 'BUTTON') return;
+        e.preventDefault();
+        const p = clampPt(e, measure());
+        start = p;
+        rectImg = { x: p.x, y: p.y, w: 0, h: 0 };
+        render();
+        try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      wrap.addEventListener('pointermove', e => {
+        if (!start) return;
+        const p = clampPt(e, measure());
+        rectImg = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
+        render();
+      });
+      const end = () => {
+        if (!start) return;
+        start = null;
+        if (rectImg && (rectImg.w < 12 || rectImg.h < 12)) { sel.classList.add('hidden'); rectImg = null; }
+      };
+      wrap.addEventListener('pointerup', end);
+      wrap.addEventListener('pointercancel', end);
+
+      $('#cropCancel').onclick = () => { closeCrop(); $('#statusText').textContent = '等待粘贴'; };
+      $('#cropAll').onclick = () => { const f = cropFile; closeCrop(); doOcr(f); };
+      $('#cropOk').onclick = async () => {
+        if (!rectImg || sel.classList.contains('hidden')) { toast('请先在图上拖出一个选框，或点「识别全图」'); return; }
+        const ir = img.getBoundingClientRect();
+        const scale = img.naturalWidth / ir.width;
+        const sx = rectImg.x * scale, sy = rectImg.y * scale;
+        const sw = Math.max(1, rectImg.w * scale), sh = Math.max(1, rectImg.h * scale);
+        const c = document.createElement('canvas');
+        c.width = Math.round(sw); c.height = Math.round(sh);
+        c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+        closeCrop();
+        doOcr(blob);
+      };
+    }
+    bindCrop();
+
+    async function doOcr(blob) {
       const st = $('#statusText');
       try {
-        if (location.protocol === 'file:') {
-          toast('本地文件方式打开无法用拍照识别，请用预览链接打开');
-          st.textContent = '等待粘贴';
-          return;
-        }
         if (!window.Tesseract) { toast('识别引擎加载失败，请刷新页面重试'); return; }
         st.textContent = '首次加载引擎中…';
         if (!ocrWorker) {
@@ -658,13 +737,15 @@
           });
         }
         st.textContent = '处理图片…';
-        const blob = await downscaleImage(file, 1600);
-        const { data } = await ocrWorker.recognize(blob);
+        const small = await downscaleImage(blob, 1600);
+        const { data } = await ocrWorker.recognize(small);
         const text = cleanOcrText(data.text || '');
         if (!text) { toast('没认出文字，试试拍得更清楚一些'); st.textContent = '等待粘贴'; return; }
         input.value = text;
         runRecognize(text);
-        toast('识别完成，已自动解析');
+        $('#ocrEditHint').classList.remove('hidden');
+        st.textContent = '识别完成';
+        toast('识别完成，有误可直接修改后重新解析');
       } catch (e) {
         console.error(e);
         toast('识别失败：' + ((e && e.message) || '未知错误'));

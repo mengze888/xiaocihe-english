@@ -50,6 +50,7 @@
           <span class="status" id="statusText">等待粘贴</span>
           <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
         </div>
+        <p class="muted small hidden" id="ocrEditHint" style="margin-top:8px">✏️ 识别结果有误？直接在上方输入框修改文字，然后点「识别」重新解析。</p>
         <div class="demo-row">
           <span class="demo-label">试试例句</span>
           <button class="chip" data-demo="I like apples.">I like apples.</button>
@@ -213,6 +214,24 @@
 <script src="js/store.js"></script>
 <script src="js/speech.js"></script>
 <script src="ocr/tesseract.min.js"></script>
+
+<!-- 拍照裁剪弹层：框选要识别的区域 -->
+<div class="crop-overlay hidden" id="cropOverlay">
+  <div class="crop-panel">
+    <div class="crop-title">框选要识别的区域（可跳过）</div>
+    <div class="crop-wrap" id="cropWrap">
+      <img id="cropImg" alt="待识别图片" draggable="false">
+      <div class="crop-sel hidden" id="cropSel"></div>
+    </div>
+    <div class="crop-actions">
+      <button class="btn btn-ghost" id="cropCancel" type="button">取消</button>
+      <button class="btn btn-ghost" id="cropAll" type="button">识别全图</button>
+      <button class="btn btn-primary" id="cropOk" type="button">识别选中区域</button>
+    </div>
+    <p class="muted small" style="text-align:center">在图上拖动手指/鼠标拖出选框；不选就点「识别全图」。</p>
+  </div>
+</div>
+
 <script src="js/app.js"></script>
 </body>
 </html>
