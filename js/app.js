@@ -698,32 +698,64 @@
 
     /* ---------- 拍照识别（本地 OCR，离线可用） ---------- */
     const photoInput = $('#photoInput');
-    $('#btnPhoto').onclick = async () => {
-      /* APK 原生环境：走官方原生相机插件（WebView 文件选择器在部分国产手机上
-         拍完照返回后 onchange 不触发，导致裁剪页不出现） */
-      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
-        const Camera = window.Capacitor.Plugins && window.Capacitor.Plugins.Camera;
-        if (!Camera) { photoInput.click(); return; }
-        try {
-          const photo = await Camera.getPhoto({
-            source: 'PROMPT',          /* 让用户选「拍照」还是「相册」 */
-            resultType: 'DataUrl',
-            quality: 72,
-            width: 2000,
-            saveToGallery: false
-          });
-          if (photo && photo.dataUrl) {
-            const blob = await dataUrlToBlob(photo.dataUrl);
-            runOcr(blob);
-          }
-        } catch (e) { /* 用户取消，不提示 */ }
-        return;
+    const albumInput = $('#albumInput');
+    const imgPicker = $('#imgPicker');
+    const showPicker = () => imgPicker.classList.remove('hidden');
+    const hidePicker = () => imgPicker.classList.add('hidden');
+    $('#pickCancel').onclick = hidePicker;
+    imgPicker.addEventListener('click', e => { if (e.target === imgPicker) hidePicker(); });
+
+    const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+
+    async function nativeGetPhoto(source) {
+      const Camera = window.Capacitor.Plugins && window.Capacitor.Plugins.Camera;
+      if (!Camera) throw new Error('no-camera-plugin');
+      const photo = await Camera.getPhoto({
+        source: source,            /* CAMERA=拍照  PHOTOS=相册（不弹英文选择框） */
+        resultType: 'DataUrl',
+        quality: 72,
+        width: 2000,
+        saveToGallery: false
+      });
+      if (!photo || !photo.dataUrl) throw new Error('empty-photo');
+      return await dataUrlToBlob(photo.dataUrl);
+    }
+
+    $('#pickCamera').onclick = async () => {
+      hidePicker();
+      if (isNative()) {
+        try { runOcr(await nativeGetPhoto('CAMERA')); }
+        catch (e) {
+          toast('拍照失败：' + (e && e.message ? e.message : '未知错误'));
+          try { const L = JSON.parse(localStorage.getItem('xci_errors_v1') || '[]'); L.push({ t: Date.now(), m: 'camera: ' + (e && e.message) }); localStorage.setItem('xci_errors_v1', JSON.stringify(L.slice(-30))); } catch (_) {}
+        }
+      } else {
+        photoInput.click();
       }
-      photoInput.click();
     };
+    $('#pickAlbum').onclick = async () => {
+      hidePicker();
+      if (isNative()) {
+        try { runOcr(await nativeGetPhoto('PHOTOS')); }
+        catch (e) {
+          /* 原生相册失败时退回系统文件选择器 */
+          try { albumInput.click(); } catch (_) {
+            toast('相册打开失败：' + (e && e.message ? e.message : '未知错误'));
+          }
+        }
+      } else {
+        albumInput.click();
+      }
+    };
+    $('#btnPhoto').onclick = () => showPicker();
     photoInput.onchange = () => {
       const f = photoInput.files && photoInput.files[0];
       photoInput.value = '';
+      if (f) runOcr(f);
+    };
+    albumInput.onchange = () => {
+      const f = albumInput.files && albumInput.files[0];
+      albumInput.value = '';
       if (f) runOcr(f);
     };
 

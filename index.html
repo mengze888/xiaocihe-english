@@ -267,6 +267,18 @@
   </div>
 </div>
 
+<!-- 图片来源选择弹层（全中文，不用系统英文弹窗） -->
+<div class="crop-overlay hidden" id="imgPicker">
+  <div class="crop-panel picker-panel">
+    <div class="crop-title">选择图片来源</div>
+    <button class="btn btn-primary picker-btn" id="pickCamera" type="button">📷 拍照</button>
+    <button class="btn btn-primary picker-btn" id="pickAlbum" type="button">🖼 从相册选择图片</button>
+    <button class="btn btn-ghost picker-btn" id="pickCancel" type="button">取消</button>
+  </div>
+</div>
+
+<input type="file" id="albumInput" accept="image/*" hidden>
+
 <script src="js/app.js"></script>
 </body>
 </html>

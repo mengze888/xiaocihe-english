@@ -273,6 +273,10 @@ textarea#inputText::placeholder{color:#9ab2a6;font-size:15px}
 .crop-actions{display:flex;gap:8px;margin-top:12px}
 .crop-actions .btn{flex:1;padding:10px 6px;font-size:14px}
 
+/* ---------- 图片来源选择弹层 ---------- */
+.picker-panel{max-width:340px;padding:20px 16px}
+.picker-btn{width:100%;margin-bottom:10px;padding:13px;font-size:16px;border-radius:12px}
+
 /* ---------- 我的记录 ---------- */
 .record-item{display:flex;gap:10px;padding:10px 8px;border-bottom:1px solid #eef3ef}
 .record-thumb{width:64px;height:64px;object-fit:cover;border-radius:10px;flex:none;background:#f2f4f3}
