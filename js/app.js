@@ -456,11 +456,27 @@
         toast(/Mobi|Android|iPhone/i.test(navigator.userAgent) ? '请长按输入框，点「粘贴」' : '已聚焦输入框，按 Ctrl+V 粘贴');
       }
     };
-    /* 全局粘贴兜底：焦点不在输入框时按 Ctrl+V 也能自动填入并识别 */
+    /* 全局粘贴兜底：截图粘贴自动 OCR，文本粘贴自动识别（焦点任意位置均可） */
     document.addEventListener('paste', ev => {
+      const items = ev.clipboardData && ev.clipboardData.items;
+      if (items) {
+        for (const it of items) {
+          if (it.type && it.type.indexOf('image/') === 0) {
+            const f = it.getAsFile();
+            if (f) {
+              ev.preventDefault();
+              if (currentPage !== 'scan') switchPage('scan');
+              input.value = '';
+              toast('收到截图，正在识别文字…');
+              runOcr(f);
+              return;
+            }
+          }
+        }
+      }
       const ae = document.activeElement;
       const tag = ae ? ae.tagName : '';
-      if (tag === 'TEXTAREA' || tag === 'INPUT') return; /* 输入框自身已有粘贴处理 */
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return; /* 输入框自身已有文本粘贴处理 */
       const txt = ev.clipboardData && ev.clipboardData.getData('text');
       if (!txt || !txt.trim()) return;
       ev.preventDefault();
