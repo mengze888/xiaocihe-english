@@ -112,6 +112,7 @@
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.page === name));
     if (name === 'words') renderWords();
     if (name === 'bank') renderBank();
+    if (name === 'records') renderRecords();
     if (name === 'review') renderReviewHome();
     if (name === 'me') renderMe();
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -131,6 +132,7 @@
     }
     $('#inputText').value = val;
     if (!fromHistory) S.addHistory(val, res.type);
+    S.addRecord({ type: 'text', text: val });
     updateBadges();
     renderResult(res);
     /* 在线翻译（手动开启时）：逐句请求更准的译文，完成后重渲染；失败保持本地翻译 */
@@ -439,6 +441,82 @@
       if (!vs.length) emptyOrRetry();
     }
   }
+  /* ---------- 我的记录：粘贴/拍照识别自动存档，可回看/重新识别/删除 ---------- */
+  function blobToThumbUrl(blob, maxW, q) {
+    maxW = maxW || 640; q = q || 0.55;
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxW / img.naturalWidth);
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', q));
+        } catch (e) { reject(e); }
+      };
+      img.onerror = () => { reject(new Error('thumb failed')); };
+      img.src = url;
+    });
+  }
+  function dataUrlToBlob(u) { return fetch(u).then(r => r.blob()); }
+  function renderRecords() {
+    const el = $('#recordsList');
+    const list = S.getRecords();
+    $('#recordsCount').textContent = list.length ? '共 ' + list.length + ' 条' : '';
+    if (!list.length) {
+      el.innerHTML = '<p class="muted">还没有记录：粘贴英文或拍照识别后会自动保存到这里，关掉软件也不会丢</p>';
+      return;
+    }
+    el.innerHTML = list.map(r => `
+      <div class="record-item" data-rid="${esc(r.id)}">
+        ${r.img ? `<img class="record-thumb" src="${r.img}" alt="">` : '<div class="record-thumb record-thumb-text">📝</div>'}
+        <div class="record-body">
+          <div class="record-text">${esc(r.text || '（未识别出文字）')}</div>
+          <div class="record-meta"><time>${timeAgo(r.at)}</time>
+            ${r.text ? `<button class="btn btn-ghost btn-sm" data-rcopy="${esc(r.id)}" type="button">复制</button>` : ''}
+            <button class="btn btn-ghost btn-sm" data-ruse="${esc(r.id)}" type="button">${r.img ? '重新识别' : '解析'}</button>
+            <button class="btn btn-ghost btn-sm" data-rdel="${esc(r.id)}" type="button">删除</button>
+          </div>
+        </div>
+      </div>`).join('');
+  }
+  function bindRecords(usePhoto) {
+    $('#recordsList').addEventListener('click', e => {
+      const copy = e.target.closest('[data-rcopy]');
+      const use = e.target.closest('[data-ruse]');
+      const del = e.target.closest('[data-rdel]');
+      if (copy) {
+        const r = S.getRecords().find(x => x.id === copy.dataset.rcopy);
+        if (r && r.text) {
+          (navigator.clipboard ? navigator.clipboard.writeText(r.text) : Promise.reject())
+            .then(() => toast('已复制')).catch(() => toast('复制失败，请长按文字手动复制'));
+        }
+        return;
+      }
+      if (use) {
+        const r = S.getRecords().find(x => x.id === use.dataset.ruse);
+        if (!r) return;
+        switchPage('scan');
+        if (r.img && usePhoto) { dataUrlToBlob(r.img).then(b => usePhoto(b)).catch(() => toast('图片读取失败')); }
+        else { $('#inputText').value = r.text; runRecognize(r.text); }
+        return;
+      }
+      if (del) {
+        S.removeRecord(del.dataset.rdel);
+        renderRecords();
+        toast('已删除这条记录');
+      }
+    });
+    $('#btnClearRecords').onclick = () => {
+      if (confirm('确定清空全部记录吗？生词本不受影响')) { S.clearRecords(); renderRecords(); toast('已清空'); }
+    };
+    $('#btnRecords').onclick = () => switchPage('records');
+    $('#btnRecordsBack').onclick = () => switchPage('scan');
+  }
+
   function timeAgo(ts) {
     const d = Date.now() - ts;
     if (d < 60000) return '刚刚';
@@ -754,6 +832,8 @@
         if (!text) { toast('没认出文字，试试拍得更清楚一些'); st.textContent = '等待粘贴'; return; }
         input.value = text;
         runRecognize(text);
+        /* 自动保存拍照记录（压缩图 + 识别文字） */
+        blobToThumbUrl(small).then(img => S.addRecord({ type: 'photo', text, img })).catch(() => {});
         $('#ocrEditHint').classList.remove('hidden');
         st.textContent = '识别完成';
         toast('识别完成，有误可直接修改后重新解析');
@@ -854,6 +934,7 @@
       if (e.target.checked) { Speech.stop(); setTimeout(() => Speech.speak('Hello, this is my online voice.'), 80); }
     };
     $('#btnClearHistory').onclick = () => { if (confirm('确定清空识别历史吗？生词本不会被删除')) { S.clearHistory(); renderMe(); toast('已清空'); } };
+    bindRecords(b => runOcr(b));
 
     /* 离线状态 */
     function updateOnline() { $('#offlineBadge').textContent = navigator.onLine ? '离线可用' : '离线中 · 正常使用'; }

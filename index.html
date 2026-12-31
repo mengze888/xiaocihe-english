@@ -46,6 +46,7 @@
             拍照识别
           </button>
           <button class="btn btn-ghost" id="btnClear" type="button">清空</button>
+          <button class="btn btn-ghost" id="btnRecords" type="button">我的记录</button>
           <button class="btn btn-primary hidden" id="btnRecognize" type="button">识别</button>
           <span class="status" id="statusText">等待粘贴</span>
           <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
@@ -61,6 +62,21 @@
       </div>
 
       <div id="resultArea"></div>
+    </section>
+
+    <!-- 我的记录：粘贴/拍照识别的自动存档 -->
+    <section class="page" id="page-records">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">我的记录 <span class="muted small" id="recordsCount"></span></div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" id="btnRecordsBack" type="button">← 返回识别</button>
+            <button class="btn btn-ghost btn-sm" id="btnClearRecords" type="button">清空</button>
+          </div>
+        </div>
+        <p class="muted small">粘贴的英文和拍照识别会自动保存（拍照记录含压缩图，最多 60 条，存满自动删最旧）；删除不影响生词本。</p>
+        <div id="recordsList"></div>
+      </div>
     </section>
 
     <!-- 生词本 -->

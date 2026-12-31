@@ -1,6 +1,6 @@
 /* 本地数据存储：生词本、历史、复习进度、设置 */
 (function () {
-  const K = { words: 'xci_words_v1', history: 'xci_history_v1', stats: 'xci_stats_v1', settings: 'xci_settings_v1' };
+  const K = { words: 'xci_words_v1', history: 'xci_history_v1', stats: 'xci_stats_v1', settings: 'xci_settings_v1', records: 'xci_records_v1' };
   const DEFAULT_SETTINGS = { rate: 0.9, autoDetect: true, voiceName: '' };
 
   function read(key, fallback) {
@@ -56,6 +56,37 @@
   function getSettings() { return Object.assign({}, DEFAULT_SETTINGS, read(K.settings, {})); }
   function setSettings(patch) { write(K.settings, Object.assign(getSettings(), patch)); }
 
+  /* ---------- 识别记录存档：粘贴的文字 / 拍照识别的图片+文字，自动保存，手动删除 ---------- */
+  const MAX_RECORDS = 60;
+  function safeWrite(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; }
+  }
+  function getRecords() { return read(K.records, []); }
+  function addRecord(rec) {
+    const list = getRecords();
+    /* 与最新一条完全相同（同类型同文字）：只刷新时间，不重复存 */
+    if (list.length && list[0].type === rec.type && list[0].text === (rec.text || '')) {
+      list[0].at = Date.now();
+      if (rec.img) list[0].img = rec.img;
+      safeWrite(K.records, list);
+      return list[0].id;
+    }
+    const item = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: rec.type, text: rec.text || '', img: rec.img || '', at: Date.now() };
+    list.unshift(item);
+    let trimmed = list.slice(0, MAX_RECORDS);
+    /* 存储空间不足时：从最旧的照片记录开始淘汰，直到能存下 */
+    for (;;) {
+      if (safeWrite(K.records, trimmed)) break;
+      let lastImg = -1;
+      trimmed.forEach((r, i) => { if (r.img) lastImg = i; });
+      if (lastImg < 0) break;
+      trimmed.splice(lastImg, 1);
+    }
+    return item.id;
+  }
+  function removeRecord(id) { safeWrite(K.records, getRecords().filter(r => r.id !== id)); }
+  function clearRecords() { safeWrite(K.records, []); }
+
   function exportData() {
     return JSON.stringify({ words: getWords(), history: getHistory(), stats: getStats(), settings: getSettings() }, null, 2);
   }
@@ -71,5 +102,5 @@
     Object.keys(K).forEach(k => { try { localStorage.removeItem(K[k]); } catch (e) {} });
   }
 
-  window.Store = { getWords, hasWord, addWord, removeWord, markReview, getHistory, addHistory, clearHistory, getStats, getSettings, setSettings, exportData, importData, clearAll };
+  window.Store = { getWords, hasWord, addWord, removeWord, markReview, getHistory, addHistory, clearHistory, getStats, getSettings, setSettings, getRecords, addRecord, removeRecord, clearRecords, exportData, importData, clearAll };
 })();
