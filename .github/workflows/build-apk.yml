@@ -27,8 +27,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: 准备 Android SDK
-        uses: android-actions/setup-android@v3
+      - name: 确认预装 Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager --version || true
+          ls "$ANDROID_HOME" || true
 
       - name: 生成应用图标和启动图
         run: |
