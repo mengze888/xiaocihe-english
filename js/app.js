@@ -678,7 +678,29 @@
 
     /* ---------- 拍照识别（本地 OCR，离线可用） ---------- */
     const photoInput = $('#photoInput');
-    $('#btnPhoto').onclick = () => photoInput.click();
+    $('#btnPhoto').onclick = async () => {
+      /* APK 原生环境：走官方原生相机插件（WebView 文件选择器在部分国产手机上
+         拍完照返回后 onchange 不触发，导致裁剪页不出现） */
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+        const Camera = window.Capacitor.Plugins && window.Capacitor.Plugins.Camera;
+        if (!Camera) { photoInput.click(); return; }
+        try {
+          const photo = await Camera.getPhoto({
+            source: 'PROMPT',          /* 让用户选「拍照」还是「相册」 */
+            resultType: 'DataUrl',
+            quality: 72,
+            width: 2000,
+            saveToGallery: false
+          });
+          if (photo && photo.dataUrl) {
+            const blob = await dataUrlToBlob(photo.dataUrl);
+            runOcr(blob);
+          }
+        } catch (e) { /* 用户取消，不提示 */ }
+        return;
+      }
+      photoInput.click();
+    };
     photoInput.onchange = () => {
       const f = photoInput.files && photoInput.files[0];
       photoInput.value = '';
