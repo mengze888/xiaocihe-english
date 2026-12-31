@@ -1021,6 +1021,15 @@
 
   /* ---------- 启动 ---------- */
   function init() {
+    /* file:// 本地文件预览模式：功能受限（语音/存储/联网被浏览器限制），提示用完整地址打开 */
+    if (location.protocol === 'file:') {
+      try {
+        const b = document.createElement('div');
+        b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:70px;z-index:999;background:#fff7e0;color:#8a6d1b;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;box-shadow:0 4px 14px rgba(0,0,0,.18)';
+        b.textContent = '当前是文件预览模式，发音/保存/联网等功能会被浏览器限制。请在浏览器地址栏打开 http://127.0.0.1:8765/index.html 体验完整功能（电脑测试）。';
+        document.body.appendChild(b);
+      } catch (e) {}
+    }
     try { bind(); } catch (e) { logErr('启动bind', e); toast('初始化出错：' + ((e && e.message) || e)); }
     try { updateBadges(); } catch (e) { logErr('启动badges', e); }
     try { renderMe(); } catch (e) { logErr('启动renderMe', e); }

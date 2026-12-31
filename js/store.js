@@ -2,12 +2,15 @@
 (function () {
   const K = { words: 'xci_words_v1', history: 'xci_history_v1', stats: 'xci_stats_v1', settings: 'xci_settings_v1', records: 'xci_records_v1' };
   const DEFAULT_SETTINGS = { rate: 0.9, autoDetect: true, voiceName: '' };
+  /* file:// 或沙箱环境下 localStorage 被禁：退回内存存储（本页会话内有效） */
+  const MEM = Object.create(null);
 
   function read(key, fallback) {
-    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
-    catch (e) { return fallback; }
+    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : (key in MEM ? MEM[key] : fallback); }
+    catch (e) { return key in MEM ? MEM[key] : fallback; }
   }
   function write(key, val) {
+    MEM[key] = val;
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
 
