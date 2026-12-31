@@ -6,6 +6,7 @@
 
   /* ---------- 全局错误记录（诊断面板展示，手机上出问题截图发回来即可定位） ---------- */
   const ERRLOG = 'xci_errors_v1';
+  const APP_VER = 'v1.0.25';
   function logErr(where, e) {
     try {
       const msg = (e && (e.message || (e.reason && e.reason.message))) || String(e);
@@ -1014,6 +1015,7 @@
       const lines = [];
       const add = (k, v) => lines.push('【' + k + '】' + (v == null || v === '' ? '无' : v));
       add('页面来源', location.origin || location.protocol);
+      add('APP版本', APP_VER + '（设置页看到「版本 v1.0.25」字样 = 新代码已生效）');
       const ua = (navigator.userAgent.match(/Android [\d.]+|Chrome\/[\d.]+|AppleWebKit\/[\d.]+/) || []).join(' ');
       if (ua) add('系统内核', ua);
       const sp = window.Speech;
@@ -1109,8 +1111,8 @@
           return removed;
         })();
         purge.then(removed => {
-          if (removed && !localStorage.getItem('xci_sw_purged_v21')) {
-            localStorage.setItem('xci_sw_purged_v21', String(Date.now()));
+          if (removed && !localStorage.getItem('xci_sw_purged_v22')) {
+            localStorage.setItem('xci_sw_purged_v22', String(Date.now()));
             location.reload();
           }
         }).catch(() => {});
