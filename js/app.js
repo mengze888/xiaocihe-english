@@ -453,11 +453,80 @@
           }
         } catch (e2) {}
         input.focus();
-        toast('请长按输入框，点「粘贴」');
+        toast(/Mobi|Android|iPhone/i.test(navigator.userAgent) ? '请长按输入框，点「粘贴」' : '已聚焦输入框，按 Ctrl+V 粘贴');
       }
     };
+    /* 全局粘贴兜底：焦点不在输入框时按 Ctrl+V 也能自动填入并识别 */
+    document.addEventListener('paste', ev => {
+      const ae = document.activeElement;
+      const tag = ae ? ae.tagName : '';
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return; /* 输入框自身已有粘贴处理 */
+      const txt = ev.clipboardData && ev.clipboardData.getData('text');
+      if (!txt || !txt.trim()) return;
+      ev.preventDefault();
+      if (currentPage !== 'scan') switchPage('scan');
+      input.value = txt.trim();
+      if (S.getSettings().autoDetect !== false) runRecognize(txt.trim());
+      else toast('已粘贴，点「识别」开始');
+    });
     $('#btnClear').onclick = () => { input.value = ''; $('#resultArea').innerHTML = ''; $('#statusText').textContent = '等待粘贴'; currentResult = null; };
     $$('[data-demo]').forEach(b => b.onclick = () => { input.value = b.dataset.demo; runRecognize(input.value); });
+
+    /* ---------- 拍照识别（本地 OCR，离线可用） ---------- */
+    const photoInput = $('#photoInput');
+    $('#btnPhoto').onclick = () => photoInput.click();
+    photoInput.onchange = () => {
+      const f = photoInput.files && photoInput.files[0];
+      photoInput.value = '';
+      if (f) runOcr(f);
+    };
+
+    async function downscaleImage(file, maxSide) {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        return blob || file;
+      } catch (e) { return file; }
+      finally { URL.revokeObjectURL(url); }
+    }
+
+    let ocrWorker = null;
+    async function runOcr(file) {
+      if (currentPage !== 'scan') switchPage('scan');
+      const st = $('#statusText');
+      try {
+        if (!window.Tesseract) { toast('识别引擎加载失败，请刷新页面重试'); return; }
+        st.textContent = '首次加载引擎中…';
+        if (!ocrWorker) {
+          ocrWorker = await Tesseract.createWorker('eng', 1, {
+            workerPath: 'ocr/worker.min.js',
+            corePath: 'ocr',
+            langPath: 'ocr-data',
+            logger: m => {
+              if (m.status === 'recognizing text') st.textContent = '识别中 ' + Math.round(m.progress * 100) + '%';
+            }
+          });
+        }
+        st.textContent = '处理图片…';
+        const blob = await downscaleImage(file, 1600);
+        const { data } = await ocrWorker.recognize(blob);
+        const text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        if (!text) { toast('没认出文字，试试拍得更清楚一些'); st.textContent = '等待粘贴'; return; }
+        input.value = text;
+        runRecognize(text);
+        toast('识别完成，已自动解析');
+      } catch (e) {
+        console.error(e);
+        toast('识别失败：' + ((e && e.message) || '未知错误'));
+        st.textContent = '等待粘贴';
+      }
+    }
 
     /* 全局点击代理 */
     document.addEventListener('click', e => {

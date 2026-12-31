@@ -1,9 +1,13 @@
-const CACHE = 'xci-app-v4';
+const CACHE = 'xci-app-v6';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/data-words-a.js', './js/data-words-b.js', './js/data-words-c.js',
   './js/data-words.js', './js/data-extra.js', './js/analyzer.js',
   './js/store.js', './js/speech.js', './js/app.js',
+  './ocr/tesseract.min.js', './ocr/worker.min.js',
+  './ocr/tesseract-core-simd-lstm.wasm.js', './ocr/tesseract-core-simd-lstm.wasm',
+  './ocr/tesseract-core-lstm.wasm.js', './ocr/tesseract-core-lstm.wasm',
+  './ocr-data/eng.traineddata.gz',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
 ];
 self.addEventListener('install', e => {
