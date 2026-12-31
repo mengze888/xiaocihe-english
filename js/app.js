@@ -103,7 +103,7 @@
     el.textContent = msg; el.classList.add('show');
     clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove('show'), 2000);
   }
-  function gradeName(g) { return ['', '', '', '三年级', '四年级', '五年级', '六年级'][g] || '小学超纲'; }
+  function gradeName(g) { return ['', '', '', '三年级', '四年级', '五年级', '六年级', '', '人教版'][g] || '小学超纲'; }
 
   /* ---------- 导航 ---------- */
   function switchPage(name) {
@@ -111,6 +111,7 @@
     $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.page === name));
     if (name === 'words') renderWords();
+    if (name === 'bank') renderBank();
     if (name === 'review') renderReviewHome();
     if (name === 'me') renderMe();
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -136,7 +137,7 @@
 
   function renderResult(res) {
     const typeName = { word: '单词', phrase: '短语', sentence: '句子', paragraph: '短文', chinese: '中文' }[res.type] || '文本';
-    const grade = res.grade <= 6 ? gradeName(res.grade) + '词汇' : '拓展词汇';
+    const grade = res.grade === 8 ? '人教版词汇' : (res.grade <= 6 ? gradeName(res.grade) + '词汇' : '拓展词汇');
     const saved = S.getWords().map(w => w.key);
     const unknownSet = new Set(res.unknownWords);
 
@@ -165,7 +166,7 @@
       });
       if (activeEnd >= 0) chipsHtml += '</span>';
       chipsHtml += '</div>';
-      if (si < res.sentences.length - 1) chipsHtml += '<br>';
+      if (sent.cn) chipsHtml += `<div class="sent-cn-inline">${esc(sent.cn)}</div>`;
     });
 
     const grammarHtml = res.sentences.flatMap(s => s.grammar).filter((g, i, arr) => arr.findIndex(x => x.id === g.id) === i);
@@ -410,6 +411,77 @@
   function updateBadges() {
     const n = S.getWords().length;
     $('#tabWordCount').textContent = n > 99 ? '99+' : n;
+  }
+
+  /* ---------- 词库背诵页（易背单词风格） ---------- */
+  let bankList = [], bankIdx = 0, bankFilter = 'all', bankQuery = '', bankRefocus = false;
+  function buildBankList() {
+    const q = bankQuery.trim().toLowerCase();
+    let arr = Object.values(window.DICT || {});
+    if (bankFilter === '8') arr = arr.filter(w => w.grade === 8);
+    else if (bankFilter !== 'all') arr = arr.filter(w => w.grade === Number(bankFilter));
+    if (q) arr = arr.filter(w => w.w.toLowerCase().includes(q) || (w.cn || '').includes(bankQuery.trim()));
+    arr.sort((a, b) => a.grade - b.grade || a.w.localeCompare(b.w));
+    bankList = arr;
+    if (bankIdx >= arr.length) bankIdx = Math.max(0, arr.length - 1);
+  }
+  function renderBank() {
+    buildBankList();
+    const count = bankList.length;
+    const cur = bankList[bankIdx];
+    const chips = [['all', '全部'], ['3', '三年级'], ['4', '四年级'], ['5', '五年级'], ['6', '六年级'], ['8', '人教版']];
+    let html = `
+      <div class="section-head">
+        <div><h2>词库背诵</h2><p class="muted">共 ${count} 词${bankFilter === '8' ? ' · 人教版兜底词库' : ''}</p></div>
+      </div>
+      <div class="filter-row" id="bankFilters">${chips.map(c =>
+        `<button class="filter ${bankFilter === c[0] ? 'active' : ''}" data-bank="${c[0]}">${c[1]}</button>`).join('')}</div>
+      <div class="search-bar">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M10 4a6 6 0 1 0 3.8 10.7l4.7 4.7 1.4-1.4-4.7-4.7A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+        <input id="bankSearch" type="search" placeholder="搜索单词或中文意思" value="${esc(bankQuery)}">
+      </div>`;
+    if (!cur) {
+      html += `<div class="card"><div class="empty-state"><h3>没有找到单词</h3><p>换个筛选或搜索词试试～</p></div></div>`;
+    } else {
+      const isSaved = S.hasWord(cur.w.toLowerCase());
+      html += `
+      <div class="card bank-card">
+        <div class="bank-counter">${bankIdx + 1} / ${count}${cur.grade === 8 ? ' <span class="badge badge-green">人教版</span>' : ''}</div>
+        <div class="bank-word">${esc(cur.w)}</div>
+        ${cur.ph ? `<div class="bank-ph">/${esc(cur.ph)}/</div>` : ''}
+        <div class="bank-speak-row">
+          <button class="btn btn-primary" type="button" id="bankSpeak">🔊 发音</button>
+          <button class="btn btn-ghost" type="button" id="bankSlow">🐢 慢速重读</button>
+        </div>
+        <div class="bank-cn">${cur.pos ? `<span class="sheet-pos">${esc(cur.pos)}</span>` : ''}${esc(cur.cn)}</div>
+        ${cur.ex ? `<div class="bank-ex"><div class="en">${esc(cur.ex)}</div><div class="cn">${esc(cur.exCn)}</div></div>` : ''}
+        <button class="btn ${isSaved ? 'btn-warn' : 'btn-primary'}" style="width:100%" type="button" id="bankSave">${isSaved ? '★ 已收藏 · 点击移除' : '☆ 加入生词本'}</button>
+        <div class="bank-nav">
+          <button class="btn btn-ghost" type="button" id="bankPrev">← 上一个</button>
+          <button class="btn btn-ghost" type="button" id="bankNext">下一个 →</button>
+        </div>
+        <p class="muted small" style="text-align:center;margin-top:8px">看完一个词会自动读一遍发音</p>
+      </div>`;
+    }
+    $('#bankBody').innerHTML = html;
+    if (cur) {
+      $('#bankSpeak').onclick = () => T.speak(cur.w);
+      $('#bankSlow').onclick = () => T.speak(cur.w, { rate: 0.62 });
+      $('#bankSave').onclick = () => {
+        const k = cur.w.toLowerCase();
+        if (S.hasWord(k)) { S.removeWord(k); toast('已移出生词本'); }
+        else { S.addWord({ key: k, w: cur.w, ph: cur.ph, pos: cur.pos, cn: cur.cn, grade: cur.grade, ex: cur.ex, exCn: cur.exCn }); toast('已加入生词本'); }
+        updateBadges(); renderBank();
+      };
+      $('#bankPrev').onclick = () => { bankIdx = bankIdx > 0 ? bankIdx - 1 : bankList.length - 1; renderBank(); T.speak(bankList[bankIdx].w); };
+      $('#bankNext').onclick = () => { bankIdx = bankIdx < bankList.length - 1 ? bankIdx + 1 : 0; renderBank(); T.speak(bankList[bankIdx].w); };
+    }
+    $$('#bankFilters .filter').forEach(b => b.onclick = () => { bankFilter = b.dataset.bank; bankIdx = 0; bankRefocus = false; renderBank(); });
+    const bs = $('#bankSearch');
+    if (bs) {
+      bs.oninput = () => { bankQuery = bs.value; bankIdx = 0; bankRefocus = true; renderBank(); };
+      if (bankRefocus) { bs.focus(); bs.setSelectionRange(bs.value.length, bs.value.length); bankRefocus = false; }
+    }
   }
 
   /* ---------- 事件绑定 ---------- */

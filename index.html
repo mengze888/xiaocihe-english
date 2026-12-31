@@ -85,9 +85,15 @@
         <button class="filter" data-grade="4">四年级</button>
         <button class="filter" data-grade="5">五年级</button>
         <button class="filter" data-grade="6">六年级</button>
+        <button class="filter" data-grade="8">人教版</button>
         <button class="filter" data-grade="7">超纲词</button>
       </div>
       <div id="wordsList" class="words-list"></div>
+    </section>
+
+    <!-- 词库背诵 -->
+    <section class="page" id="page-bank">
+      <div id="bankBody"></div>
     </section>
 
     <!-- 复习 -->
@@ -161,6 +167,10 @@
       <svg viewBox="0 0 24 24" class="ic"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 4v2h12V9H6zm0 4v2h7v-2H6z"/></svg>
       <span>识别</span>
     </button>
+    <button class="tab" data-page="bank" type="button">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M4 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4V4zm16 0h-4a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h5V4zM6.5 8H10M6.5 11h3"/></svg>
+      <span>词库</span>
+    </button>
     <button class="tab" data-page="words" type="button">
       <svg viewBox="0 0 24 24" class="ic"><path d="M5 3h11a3 3 0 0 1 3 3v15l-8.5-3.5L2 21V6a3 3 0 0 1 3-3zm2 5v2h8V8H7zm0 4v2h6v-2H7z"/></svg>
       <span>生词本</span>
@@ -188,6 +198,7 @@
 <script src="js/data-words-a.js"></script>
 <script src="js/data-words-b.js"></script>
 <script src="js/data-words-c.js"></script>
+<script src="js/data-pep.js"></script>
 <script src="js/data-words.js"></script>
 <script src="js/data-extra.js"></script>
 <script src="js/analyzer.js"></script>
